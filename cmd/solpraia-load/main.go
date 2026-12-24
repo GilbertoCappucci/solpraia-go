@@ -91,13 +91,22 @@ func main() {
 
 	coll := metrics.NewCollector()
 	logs := agentlog.NewRegistry(*vus)
+	runLogPath := config.RunLogPath()
+	if err := logs.SetRunLog(runLogPath); err != nil {
+		fmt.Fprintf(os.Stderr, "run log %s: %v\n", runLogPath, err)
+		os.Exit(2)
+	}
+	defer logs.CloseRunLog()
+
 	start := time.Now()
 	agentIdentity := config.AgentIdentityConfig()
 	ramp := config.RampSpreadFromSources()
 
-	fmt.Printf("solpraia-load scenario=%s kind=%s vus=%d duration=%s base-url=%s\n",
+	header := fmt.Sprintf("solpraia-load scenario=%s kind=%s vus=%d duration=%s base-url=%s",
 		def.Name, def.Kind, *vus, *duration, *baseURL)
-	fmt.Println("logs: cada linha [HH:MM:SS] [agent N] … — resumo global no final")
+	fmt.Println(header)
+	fmt.Printf("logs: stdout/stderr na tela; transcript fixo em %s\n", runLogPath)
+	logs.WriteRunHeader(header)
 
 	_ = vu.Run(ctx, vu.RunConfig{
 		BaseURL:  *baseURL,
@@ -124,11 +133,16 @@ func main() {
 
 	elapsed := time.Since(start)
 	summary := coll.Snapshot(elapsed)
-	fmt.Println("────────── resumo global ──────────")
-	fmt.Println(summary.Format())
-	logs.PrintPerAgentSummary(os.Stdout)
+	metricsBlock := summary.Format()
+	totals := logs.Totals()
 
-	if summary.Errors > 0 {
+	logs.PrintGlobalSummary(os.Stdout, metricsBlock)
+	logs.PrintPerAgentSummary(os.Stdout)
+	logs.WriteFinalReport(metricsBlock)
+
+	if summary.Errors > 0 || totals.Alerts > 0 {
+		fmt.Fprintf(os.Stderr, "encerrado com errors=%d alerts=%d (ver %s)\n",
+			summary.Errors, totals.Alerts, runLogPath)
 		os.Exit(1)
 	}
 }

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"sync"
 	"time"
 )
@@ -12,12 +13,14 @@ import (
 type Registry struct {
 	mu     sync.Mutex
 	agents map[int]*Agent
+	file   *os.File
 }
 
 // Agent logs activity for a single synthetic user.
 type Agent struct {
 	ID int
 
+	runLog   io.Writer
 	mu       sync.Mutex
 	sessions int
 	requests int
@@ -31,9 +34,56 @@ type Agent struct {
 func NewRegistry(vus int) *Registry {
 	r := &Registry{agents: make(map[int]*Agent, vus)}
 	for i := 1; i <= vus; i++ {
-		r.agents[i] = &Agent{ID: i}
+		r.agents[i] = &Agent{ID: i, runLog: r.file}
 	}
 	return r
+}
+
+// SetRunLog opens path (truncate) and mirrors agent lines + final report there.
+func (r *Registry) SetRunLog(path string) error {
+	if dir := filepath.Dir(path); dir != "." && dir != "" {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			return err
+		}
+	}
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o644)
+	if err != nil {
+		return err
+	}
+
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.file != nil {
+		_ = r.file.Close()
+	}
+	r.file = f
+	for _, a := range r.agents {
+		a.runLog = f
+	}
+	return nil
+}
+
+// CloseRunLog closes the run log file if open.
+func (r *Registry) CloseRunLog() {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.file != nil {
+		_ = r.file.Close()
+		r.file = nil
+	}
+	for _, a := range r.agents {
+		a.runLog = nil
+	}
+}
+
+// RunLogPath returns the open run log path, or "".
+func (r *Registry) RunLogPath() string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.file == nil {
+		return ""
+	}
+	return r.file.Name()
 }
 
 // For returns the logger for an agent (fallback ID for unknown).
@@ -43,7 +93,7 @@ func (r *Registry) For(id int) *Agent {
 	if a, ok := r.agents[id]; ok {
 		return a
 	}
-	a := &Agent{ID: id}
+	a := &Agent{ID: id, runLog: r.file}
 	r.agents[id] = a
 	return a
 }
@@ -85,7 +135,9 @@ func (a *Agent) Alert(label string, expect, got int, detail string) {
 	a.errors++
 	a.alerts++
 	a.mu.Unlock()
-	fmt.Fprintf(os.Stderr, "[agent %d] ALERT %s esperado=%d obtido=%d %s\n", a.ID, label, expect, got, detail)
+	line := fmt.Sprintf("ALERT %s esperado=%d obtido=%d %s", label, expect, got, detail)
+	fmt.Fprintf(os.Stderr, "[agent %d] %s\n", a.ID, line)
+	a.mirror(line)
 }
 
 // Fail logs non-HTTP flow errors (bootstrap, verify).
@@ -94,7 +146,9 @@ func (a *Agent) Fail(step, detail string) {
 	a.errors++
 	a.alerts++
 	a.mu.Unlock()
-	fmt.Fprintf(os.Stderr, "[agent %d] FALHA %s: %s\n", a.ID, step, detail)
+	line := fmt.Sprintf("FALHA %s: %s", step, detail)
+	fmt.Fprintf(os.Stderr, "[agent %d] %s\n", a.ID, line)
+	a.mirror(line)
 }
 
 // RecordRequest updates counters (when not using OK/Alert paths).
@@ -132,6 +186,66 @@ func (a *Agent) Snapshot() Stats {
 	}
 }
 
+// RunTotals aggregates per-agent counters.
+type RunTotals struct {
+	Sessions int
+	Requests int
+	Errors   int
+	Alerts   int
+}
+
+// Totals sums snapshots across agents.
+func (r *Registry) Totals() RunTotals {
+	r.mu.Lock()
+	ids := make([]int, 0, len(r.agents))
+	for id := range r.agents {
+		ids = append(ids, id)
+	}
+	r.mu.Unlock()
+
+	var t RunTotals
+	sortInts(ids)
+	for _, id := range ids {
+		st := r.For(id).Snapshot()
+		t.Sessions += st.Sessions
+		t.Requests += st.Requests
+		t.Errors += st.Errors
+		t.Alerts += st.Alerts
+	}
+	return t
+}
+
+// WriteRunHeader logs a run-level line (stdout is unchanged).
+func (r *Registry) WriteRunHeader(line string) {
+	r.writeRunMeta(line)
+}
+
+// PrintGlobalSummary prints metrics block plus agent alert totals.
+func (r *Registry) PrintGlobalSummary(w io.Writer, metricsBlock string) {
+	t := r.Totals()
+	fmt.Fprintln(w, "────────── resumo global ──────────")
+	fmt.Fprint(w, metricsBlock)
+	if metricsBlock != "" && metricsBlock[len(metricsBlock)-1] != '\n' {
+		fmt.Fprintln(w)
+	}
+	fmt.Fprintf(w,
+		"agentes: sessões=%d requests=%d errors=%d alerts=%d\n",
+		t.Sessions, t.Requests, t.Errors, t.Alerts,
+	)
+}
+
+// WriteFinalReport appends global + per-agent summaries to the run log file.
+func (r *Registry) WriteFinalReport(metricsBlock string) {
+	r.mu.Lock()
+	f := r.file
+	r.mu.Unlock()
+	if f == nil {
+		return
+	}
+	r.PrintGlobalSummary(f, metricsBlock)
+	r.PrintPerAgentSummary(f)
+}
+
 // PrintPerAgentSummary writes one line per agent after the global summary.
 func (r *Registry) PrintPerAgentSummary(w io.Writer) {
 	r.mu.Lock()
@@ -153,8 +267,29 @@ func (r *Registry) PrintPerAgentSummary(w io.Writer) {
 }
 
 func (a *Agent) emit(format string, args ...any) {
+	msg := fmt.Sprintf(format, args...)
 	ts := time.Now().Format("15:04:05")
-	fmt.Printf("[%s] [agent %d] %s\n", ts, a.ID, fmt.Sprintf(format, args...))
+	fmt.Printf("[%s] [agent %d] %s\n", ts, a.ID, msg)
+	a.mirror(msg)
+}
+
+func (a *Agent) mirror(body string) {
+	if a.runLog == nil {
+		return
+	}
+	ts := time.Now().Format("15:04:05")
+	fmt.Fprintf(a.runLog, "[%s] [agent %d] %s\n", ts, a.ID, body)
+}
+
+func (r *Registry) writeRunMeta(line string) {
+	r.mu.Lock()
+	f := r.file
+	r.mu.Unlock()
+	if f == nil {
+		return
+	}
+	ts := time.Now().Format("15:04:05")
+	fmt.Fprintf(f, "[%s] %s\n", ts, line)
 }
 
 func sortInts(s []int) {

@@ -13,3 +13,6 @@ vendor/
 .env
 secrets.yaml
 config/agents.json
+
+# Run transcripts (path via SOLPRAIA_RUN_LOG_PATH)
+logs/*.log

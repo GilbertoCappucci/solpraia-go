@@ -22,6 +22,7 @@ const (
 	OTPLogPathKey      = "SOLPRAIA_OTP_LOG_PATH"
 	RampSpreadKey             = "SOLPRAIA_RAMP_SPREAD"
 	RegisterCollisionRateKey  = "SOLPRAIA_REGISTER_COLLISION_RATE"
+	RunLogPathKey             = "SOLPRAIA_RUN_LOG_PATH"
 )
 
 // Defaults match local solpraia-rust dev.
@@ -38,6 +39,7 @@ const (
 	DefaultAgentEmailDomain = "solpraia.com.br"
 	DefaultRampSpread             = 3 * time.Second
 	DefaultRegisterCollisionRate  = 0.15
+	DefaultRunLogPath             = "logs/solpraia-load.log"
 )
 
 // Load reads envFilePath when non-empty; otherwise DefaultEnvFile (".env").
@@ -97,6 +99,11 @@ func AgentEmailDomain() string {
 // OTPLogPath is the dev log file tail for mail/SMS OTP codes.
 func OTPLogPath() string {
 	return strings.TrimSpace(os.Getenv(OTPLogPathKey))
+}
+
+// RunLogPath is the fixed path for the full run transcript (truncated each start).
+func RunLogPath() string {
+	return envOr(RunLogPathKey, DefaultRunLogPath)
 }
 
 // RampSpread is the max StartDelay spread per agent at boot.

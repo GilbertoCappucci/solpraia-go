@@ -12,3 +12,4 @@ vendor/
 # Local secrets
 .env
 secrets.yaml
+config/agents.json

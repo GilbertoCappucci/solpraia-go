@@ -18,9 +18,19 @@ type Step struct {
 	ExpectStatus int   `json:"expectStatus" yaml:"expectStatus"`
 }
 
+// Kind selects the executor (http steps vs auth flows).
+type Kind string
+
+const (
+	KindHTTP        Kind = "http"
+	KindAuthSession Kind = "auth_session"
+	KindAuthBearer  Kind = "auth_bearer"
+)
+
 // Definition is a named load script.
 type Definition struct {
 	Name  string `json:"name" yaml:"name"`
+	Kind  Kind   `json:"kind" yaml:"kind"`
 	Steps []Step `json:"steps" yaml:"steps"`
 }
 
@@ -42,6 +52,7 @@ func (e RunError) Error() string {
 func Smoke() Definition {
 	return Definition{
 		Name: "smoke",
+		Kind: KindHTTP,
 		Steps: []Step{
 			{
 				OperationID:  "getApiVersion",
@@ -64,7 +75,10 @@ func Load(path string) (Definition, error) {
 	if err := json.Unmarshal(data, &def); err != nil {
 		return Definition{}, fmt.Errorf("parse scenario %q: %w", path, err)
 	}
-	if len(def.Steps) == 0 {
+	if def.Kind == "" {
+		def.Kind = KindHTTP
+	}
+	if def.Kind == KindHTTP && len(def.Steps) == 0 {
 		return Definition{}, fmt.Errorf("scenario %q has no steps", path)
 	}
 	normalize(&def)
@@ -72,11 +86,23 @@ func Load(path string) (Definition, error) {
 }
 
 // Resolve returns a scenario by builtin name or file path.
+func AuthSession() Definition {
+	return Definition{Name: "auth_session", Kind: KindAuthSession}
+}
+
+func AuthBearer() Definition {
+	return Definition{Name: "auth_bearer", Kind: KindAuthBearer}
+}
+
 func Resolve(nameOrPath string) (Definition, error) {
 	nameOrPath = strings.TrimSpace(nameOrPath)
 	switch strings.ToLower(nameOrPath) {
 	case "", "smoke":
 		return Smoke(), nil
+	case "auth_session", "auth-session":
+		return AuthSession(), nil
+	case "auth_bearer", "auth-bearer":
+		return AuthBearer(), nil
 	default:
 		if strings.HasSuffix(nameOrPath, ".json") || strings.Contains(nameOrPath, "/") {
 			return Load(nameOrPath)
@@ -100,7 +126,7 @@ func RunOnce(c *client.Client, def Definition) ([]time.Duration, error) {
 
 	var latencies []time.Duration
 	for _, step := range def.Steps {
-		res, err := c.Do(step.Method, step.Path)
+		res, err := c.Do(step.Method, step.Path, nil)
 		latencies = append(latencies, res.Latency)
 
 		if err != nil {

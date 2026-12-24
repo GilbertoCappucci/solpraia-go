@@ -1,0 +1,21 @@
+{
+  "_comment": "Copie para config/agents.json — comportamento dos agentes (gitignore). Env SOLPRAIA_* e flags CLI ainda podem sobrescrever.",
+  "role": "staff",
+  "identity": {
+    "email_domain": "solpraia.com.br",
+    "password": "45rtfgvb",
+    "email_prefix": "admin",
+    "name_prefix": "Admin"
+  },
+  "personality": {
+    "think_min": "0s",
+    "think_max": "100ms",
+    "ramp_spread": "3s",
+    "pace_min": 0.85,
+    "pace_max": 1.15
+  },
+  "register": {
+    "collision_rate": 0.15,
+    "max_attempts": 12
+  }
+}

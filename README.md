@@ -43,16 +43,15 @@ Abra o workspace multi-root quando for trabalhar nos três juntos:
 
 ## Conceitos
 
-### Usuário virtual (VU)
+### Agentes e personalidades
 
-Um VU é uma goroutine (ou worker) que executa um **roteiro** em loop até o fim do teste:
+Cada **agente** é um ator sintético (goroutine + cliente HTTP + estado futuro) com **papel** no produto (staff, guest, admin, …) e **personalidade**: tempos entre requests, **rampa no início** (`StartDelay`), ritmo (`Pace`), etc. O **cenário** define *o quê* chamar na API; a personalidade define *como* e *quando*.
 
-1. Autenticar (`loginWithPassword`, `issueAuthToken` com Bearer, ou fluxo que o cenário definir).
-2. Opcionalmente escolher contexto operacional (ex.: header `X-Sale-Location-Id` quando a API exigir).
-3. Executar passos com **think time** aleatório entre requests (simula operador na barraca).
-4. Registrar latência, status HTTP e erros de parsing/contrato.
+Documentação completa: **[docs/agent-personalities.md](docs/agent-personalities.md)**.
 
-Vários VUs compartilham a mesma **base URL**; credenciais podem ser um pool fixo (seed) ou contas criadas no setup do cenário.
+**Hoje (fase 1):** o pacote `internal/vu` trata todos os agentes como clones anônimos — mesmo think time global, arranque simultâneo, sem login. O pacote `internal/agent` já define tipos e `SpawnPersonalities` para a fase 2.
+
+**Futuro:** mistura de arquétipos (muitos guests + poucos staffs), métricas por papel, roteiros alinhados ao catálogo `/api/v1`.
 
 ### Cenário
 
@@ -66,7 +65,9 @@ Cada passo referencia um **`operationId`** (OpenAPI) ou método + path, corpo e 
 
 ### Execução
 
-**Arquivo `.env`** (veja [`.env.example`](.env.example)): copie para `.env` e ajuste o alvo. Variáveis com prefixo `SOLPRAIA_`:
+**Agentes:** [`config/agents.json`](config/agents.md) (copie de `config/agents.example.json`) — papel, personalidade, cadastro, identidade adminN. Detalhes em **[config/agents.md](config/agents.md)**.
+
+**Ambiente `.env`** (veja [`.env.example`](.env.example)) — alvo, cenário, VUs, OTP log. Variáveis com prefixo `SOLPRAIA_`:
 
 | Variável | Exemplo | Descrição |
 | --- | --- | --- |
@@ -76,6 +77,11 @@ Cada passo referencia um **`operationId`** (OpenAPI) ou método + path, corpo e 
 | `SOLPRAIA_DURATION` | `30s` | Duração do teste (`time.ParseDuration`) |
 | `SOLPRAIA_THINK_MIN` / `SOLPRAIA_THINK_MAX` | `0s` / `200ms` | Pausa entre iterações por VU |
 | `SOLPRAIA_HTTP_TIMEOUT` | `30s` | Timeout por request |
+| `SOLPRAIA_AGENT_PASSWORD` | `45rtfgvb` | Senha de todos os adminN |
+| `SOLPRAIA_AGENT_EMAIL_DOMAIN` | `solpraia.com.br` | Domínio dos e-mails |
+| `SOLPRAIA_OTP_LOG_PATH` | — | **Obrigatório** em cenários auth — log com OTP |
+| `SOLPRAIA_RAMP_SPREAD` | `3s` | Espalha `StartDelay` por agente |
+| `SOLPRAIA_REGISTER_COLLISION_RATE` | `0.15` | Chance de register com e-mail/telefone duplicado (teste 422) |
 
 Precedência: **shell** (já exportado) → **`.env`** → padrões → **flags CLI** (`--base-url`, `--vus`, …). Outro arquivo: `export SOLPRAIA_ENV_FILE=/path/.env` ou `--env-file /path/.env` nos argumentos.
 
@@ -92,9 +98,12 @@ solpraia-go/
 ├── cmd/solpraia-load/     # CLI principal
 ├── internal/
 │   ├── client/            # HTTP: cookies, Bearer, CSRF, headers de tenant
+│   ├── agent/             # Papéis, personalidade, rampa (SpawnPersonalities)
 │   ├── scenario/          # Parser e executor de roteiros
-│   ├── vu/                # Pool de usuários virtuais
+│   ├── vu/                # Executor do pool (evolui para agent)
 │   └── metrics/           # Histogramas, contadores, relatório final
+├── docs/
+│   └── agent-personalities.md
 ├── scenarios/             # Cenários versionados (smoke, auth, …)
 └── README.md
 ```
@@ -102,7 +111,7 @@ solpraia-go/
 Fases sugeridas:
 
 1. **Bootstrap** — módulo Go, CLI mínima, `GET /api/v1/version`, relatório de latência.
-2. **Auth** — login + Bearer token; cenário com N VUs autenticando e chamando `getAuthMe`.
+2. **Auth** — agentes **staff** com personalidade (rampa + think por agente); login com cookie → `getAuthMe`; Bearer opcional.
 3. **Think time + RPS** — distribuições configuráveis, limites e cancelamento graceful.
 4. **Cenários PDV/gestão** — alinhados ao catálogo `live` em `solpraia-rust/docs/api/README.md`.
 5. **CI opcional** — job que falha se p95 ou taxa de erro ultrapassar limiar (ambiente dedicado).
@@ -115,7 +124,7 @@ Fases sugeridas:
 
 ## Estado atual
 
-**Fase 1 (smoke)** — CLI `solpraia-load` com cenário builtin `getApiVersion` (`GET /api/v1/version`), pool de VUs, think time e relatório de latência/RPS.
+**Fase 1–2** — smoke (`getApiVersion`); **auth** com agentes **admin1…adminN** (cadastro, OTP via log, `getAuthMe`); cenários **`auth_session`** (cookie) e **`auth_bearer`** (`issueAuthToken`). Ver [docs/agent-personalities.md](docs/agent-personalities.md).
 
 ```bash
 cd solpraia-go
@@ -130,7 +139,7 @@ go build -o bin/solpraia-load ./cmd/solpraia-load
 ./bin/solpraia-load --vus 2 --duration 30s
 ```
 
-Próximo: autenticação (`loginWithPassword` / Bearer) e cenário auth churn.
+Próximo: **fase 2 (auth)** — ver [docs/agent-personalities.md](docs/agent-personalities.md).
 
 ## Referências
 
@@ -139,6 +148,7 @@ Próximo: autenticação (`loginWithPassword` / Bearer) e cenário auth churn.
 - [OpenAPI v1](../solpraia-rust/docs/openapi-v1.yaml)
 - [Modelo de carga e trilha T0–T5](../solpraia/docs/cqrs-read-architecture.md)
 - [AGENTS.md do solpraia-rust](../solpraia-rust/AGENTS.md) — portas dev, `npm run dev`, bancos
+- [Agentes e personalidades](docs/agent-personalities.md) — arquétipos e roadmap do simulador
 
 ## Licença
 

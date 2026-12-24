@@ -9,6 +9,8 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/solpraia/solpraia-go/internal/agent"
+	"github.com/solpraia/solpraia-go/internal/auth"
 	"github.com/solpraia/solpraia-go/internal/config"
 	"github.com/solpraia/solpraia-go/internal/metrics"
 	"github.com/solpraia/solpraia-go/internal/scenario"
@@ -25,18 +27,40 @@ func main() {
 		os.Exit(2)
 	}
 
+	agentsConfigPath := os.Getenv(config.AgentsConfigKey)
+	if agentsConfigPath == "" {
+		agentsConfigPath = config.DefaultAgentsConfig
+	}
+	if err := config.LoadAgentsFile(agentsConfigPath); err != nil {
+		fmt.Fprintf(os.Stderr, "agents config: %v\n", err)
+		os.Exit(2)
+	}
+
 	baseURL := flag.String("base-url", config.BaseURL(), "solpraia-rust origin (no trailing slash)")
-	scenarioFlag := flag.String("scenario", config.Scenario(), "builtin name (smoke) or path to scenario .json")
+	scenarioFlag := flag.String("scenario", config.Scenario(), "smoke | auth_session | auth_bearer | scenario .json")
 	vus := flag.Int("vus", config.VUs(), "number of virtual users (goroutines)")
 	duration := flag.Duration("duration", config.Duration(), "test duration")
-	thinkMin := flag.Duration("think-min", config.ThinkMin(), "min pause between iterations per VU")
-	thinkMax := flag.Duration("think-max", config.ThinkMax(), "max pause between iterations per VU")
+	thinkMin := flag.Duration("think-min", config.ThinkMinFromSources(), "min pause between iterations per VU")
+	thinkMax := flag.Duration("think-max", config.ThinkMaxFromSources(), "max pause between iterations per VU")
 	timeout := flag.Duration("timeout", config.HTTPTimeout(), "per-request HTTP timeout")
+	agentsFlag := flag.String("agents-config", agentsConfigPath, "JSON file: role, personality, register, identity")
 	flag.Parse()
+
+	if *agentsFlag != agentsConfigPath {
+		if err := config.LoadAgentsFile(*agentsFlag); err != nil {
+			fmt.Fprintf(os.Stderr, "agents config: %v\n", err)
+			os.Exit(2)
+		}
+	}
 
 	def, err := scenario.Resolve(*scenarioFlag)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "scenario: %v\n", err)
+		os.Exit(2)
+	}
+
+	if (def.Kind == scenario.KindAuthSession || def.Kind == scenario.KindAuthBearer) && config.OTPLogPath() == "" {
+		fmt.Fprintf(os.Stderr, "auth scenarios require SOLPRAIA_OTP_LOG_PATH (dev log with mail/SMS OTP). See docs/agent-personalities.md\n")
 		os.Exit(2)
 	}
 
@@ -53,15 +77,29 @@ func main() {
 	coll := metrics.NewCollector()
 	start := time.Now()
 
-	fmt.Printf("solpraia-load scenario=%s vus=%d duration=%s base-url=%s\n",
-		def.Name, *vus, *duration, *baseURL)
+	fmt.Printf("solpraia-load scenario=%s kind=%s vus=%d duration=%s base-url=%s\n",
+		def.Name, def.Kind, *vus, *duration, *baseURL)
 
-	_ = vu.Run(ctx, *baseURL, def, vu.Options{
-		VUs:         *vus,
-		ThinkMin:    *thinkMin,
-		ThinkMax:    *thinkMax,
-		HTTPTimeout: *timeout,
-	}, coll)
+	_ = vu.Run(ctx, vu.RunConfig{
+		BaseURL:  *baseURL,
+		Scenario: def,
+		Opts: vu.Options{
+			VUs:         *vus,
+			ThinkMin:    *thinkMin,
+			ThinkMax:    *thinkMax,
+			HTTPTimeout: *timeout,
+		},
+		Coll: coll,
+		Identity: config.AgentIdentityConfig(),
+		Auth: auth.Config{
+			Password:            config.AgentIdentityConfig().Password,
+			OTPLogPath:          config.OTPLogPath(),
+			CollisionRate:       config.RegisterCollisionRateFromSources(),
+			MaxRegisterAttempts: config.RegisterMaxAttempts(),
+		},
+		Ramp:                config.RampSpreadFromSources(),
+		PersonalityDefaults: config.AgentDefaults(*thinkMin, *thinkMax, config.RampSpreadFromSources()),
+	})
 
 	elapsed := time.Since(start)
 	summary := coll.Snapshot(elapsed)

@@ -3,6 +3,7 @@ package config
 import (
 	"os"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -15,7 +16,12 @@ const (
 	DurationKey     = "SOLPRAIA_DURATION"
 	ThinkMinKey     = "SOLPRAIA_THINK_MIN"
 	ThinkMaxKey     = "SOLPRAIA_THINK_MAX"
-	HTTPTimeoutKey  = "SOLPRAIA_HTTP_TIMEOUT"
+	HTTPTimeoutKey     = "SOLPRAIA_HTTP_TIMEOUT"
+	AgentPasswordKey   = "SOLPRAIA_AGENT_PASSWORD"
+	AgentEmailDomainKey = "SOLPRAIA_AGENT_EMAIL_DOMAIN"
+	OTPLogPathKey      = "SOLPRAIA_OTP_LOG_PATH"
+	RampSpreadKey             = "SOLPRAIA_RAMP_SPREAD"
+	RegisterCollisionRateKey  = "SOLPRAIA_REGISTER_COLLISION_RATE"
 )
 
 // Defaults match local solpraia-rust dev.
@@ -27,7 +33,11 @@ const (
 	DefaultDuration    = 15 * time.Second
 	DefaultThinkMin    = 0
 	DefaultThinkMax    = 100 * time.Millisecond
-	DefaultHTTPTimeout = 30 * time.Second
+	DefaultHTTPTimeout     = 30 * time.Second
+	DefaultAgentPassword   = "45rtfgvb"
+	DefaultAgentEmailDomain = "solpraia.com.br"
+	DefaultRampSpread             = 3 * time.Second
+	DefaultRegisterCollisionRate  = 0.15
 )
 
 // Load reads envFilePath when non-empty; otherwise DefaultEnvFile (".env").
@@ -72,6 +82,42 @@ func ThinkMax() time.Duration {
 // HTTPTimeout returns per-request client timeout.
 func HTTPTimeout() time.Duration {
 	return envDuration(HTTPTimeoutKey, DefaultHTTPTimeout)
+}
+
+// AgentPassword is the shared password for adminN load accounts.
+func AgentPassword() string {
+	return envOr(AgentPasswordKey, DefaultAgentPassword)
+}
+
+// AgentEmailDomain is the domain part of adminN@domain emails.
+func AgentEmailDomain() string {
+	return envOr(AgentEmailDomainKey, DefaultAgentEmailDomain)
+}
+
+// OTPLogPath is the dev log file tail for mail/SMS OTP codes.
+func OTPLogPath() string {
+	return strings.TrimSpace(os.Getenv(OTPLogPathKey))
+}
+
+// RampSpread is the max StartDelay spread per agent at boot.
+func RampSpread() time.Duration {
+	return envDuration(RampSpreadKey, DefaultRampSpread)
+}
+
+// RegisterCollisionRate is the probability [0,1] of sending another agent's e-mail or phone on register.
+func RegisterCollisionRate() float64 {
+	raw := os.Getenv(RegisterCollisionRateKey)
+	if raw == "" {
+		return DefaultRegisterCollisionRate
+	}
+	f, err := strconv.ParseFloat(raw, 64)
+	if err != nil || f < 0 {
+		return DefaultRegisterCollisionRate
+	}
+	if f > 1 {
+		return 1
+	}
+	return f
 }
 
 // ResolveEnvFilePath reads --env-file from argv without using the flag package.

@@ -1,6 +1,6 @@
 # Agentes e personalidades
 
-O simulador não modela apenas “N threads batendo na API”. Cada **agente** é um ator sintético com **papel no produto**, **estado de sessão** e **personalidade** (como ele usa o tempo e o ritmo das chamadas). Isso separa **cenário** (roteiro HTTP / `operationId`) de **quem** executa e **como** executa.
+O simulador não modela apenas “N threads batendo na API”. O **modelo de jornada** (landing, sorteios, hierarquia de rotas, plano no spawn) está em **[behavior-model.md](behavior-model.md)**. Cada **agente** é um ator sintético com **papel no produto**, **estado de sessão** e **personalidade** (como ele usa o tempo e o ritmo das chamadas). Isso separa **cenário** (roteiro HTTP / `operationId`) de **quem** executa e **como** executa.
 
 ## Terminologia
 

@@ -1,0 +1,233 @@
+package behavior
+
+import (
+	"context"
+	"fmt"
+	"math/rand"
+	"time"
+
+	"github.com/solpraia/solpraia-go/internal/agent"
+	"github.com/solpraia/solpraia-go/internal/auth"
+	"github.com/solpraia/solpraia-go/internal/client"
+	"github.com/solpraia/solpraia-go/internal/config"
+	"github.com/solpraia/solpraia-go/internal/agentlog"
+	"github.com/solpraia/solpraia-go/internal/expect"
+	"github.com/solpraia/solpraia-go/internal/metrics"
+	"github.com/solpraia/solpraia-go/internal/registry"
+)
+
+// GuestSessionConfig wires one guest journey run.
+type GuestSessionConfig struct {
+	AgentID  int
+	Client   *client.Client
+	Log      *agentlog.Agent
+	Checker  *expect.Checker
+	Identity agent.IdentityConfig
+	Auth     auth.Config
+	Registry *registry.Registry
+	RNG      *rand.Rand
+	Coll     *metrics.Collector
+}
+
+// RunGuestSession executes one planned guest journey (landing → branch).
+func RunGuestSession(ctx context.Context, cfg GuestSessionConfig) {
+	intent := PlanGuestIntent(cfg.RNG)
+	if cfg.Log != nil {
+		cfg.Log.SessionStart(intentSummary(intent))
+	}
+
+	res, err := cfg.Client.Get("/")
+	cfg.Checker.Assert(expect.Step{Label: "GET / (landing)", StatusCode: 200}, res, err)
+
+	if !PauseLanding(ctx, cfg.RNG, cfg.Log) {
+		return
+	}
+
+	switch intent.Branch {
+	case BranchBounce:
+		return
+	case BranchStay:
+		runStay(ctx, cfg)
+	case BranchRegister:
+		runRegister(ctx, cfg, intent.Register)
+	case BranchLogin:
+		runLogin(ctx, cfg, intent.Login)
+	}
+}
+
+func runStay(ctx context.Context, cfg GuestSessionConfig) {
+	rounds := config.Behavior().Stay.Rounds
+	if rounds < 1 {
+		rounds = 1
+	}
+	for i := 0; i < rounds; i++ {
+		if ctx.Err() != nil {
+			return
+		}
+		res, err := cfg.Client.Get("/api/v1/version")
+		cfg.Checker.Assert(expect.Step{Label: "GET /api/v1/version", StatusCode: 200}, res, err)
+		if !pauseStep(ctx, cfg.RNG, cfg.Log, "lendo informações do app") {
+			return
+		}
+	}
+}
+
+func runRegister(ctx context.Context, cfg GuestSessionConfig, plan RegisterPlan) {
+	res, err := cfg.Client.Get("/register")
+	cfg.Checker.Assert(expect.Step{Label: "GET /register", StatusCode: 200}, res, err)
+	if !pauseStep(ctx, cfg.RNG, cfg.Log, "abrindo formulário de cadastro") {
+		return
+	}
+
+	id := agent.NewIdentity(cfg.AgentID, cfg.Identity)
+	flow := &auth.Flow{
+		Client:  cfg.Client,
+		Config:  cfg.Auth,
+		Metrics: nil,
+	}
+
+	if plan.CollisionFirst && cfg.Registry != nil {
+		collision := auth.PlanRegister(id, cfg.Identity, cfg.Registry, cfg.RNG, 1.0)
+		if collision.Intentional {
+			collide, collideErr := cfg.Client.PostJSON("/api/v1/auth/register", collision.Body)
+			recordGuest(cfg.Checker, expect.Step{Label: "registerAccount (collision)", StatusCode: 422}, collide, collideErr)
+			if !pauseForm(ctx, cfg.RNG, cfg.Log, "corrigindo dados do formulário") {
+				return
+			}
+		}
+	}
+
+	if !pauseForm(ctx, cfg.RNG, cfg.Log, "preenchendo cadastro") {
+		return
+	}
+
+	body := map[string]string{
+		"name":                  id.Name,
+		"email":                 id.Email,
+		"phone":                 id.Phone,
+		"password":              cfg.Identity.Password,
+		"password_confirmation": cfg.Identity.Password,
+	}
+	post, postErr := cfg.Client.PostJSON("/api/v1/auth/register", body)
+
+	if post.StatusCode == 201 {
+		recordGuest(cfg.Checker, expect.Step{Label: "registerAccount", StatusCode: 201}, post, postErr)
+		if cfg.Registry != nil {
+			cfg.Registry.Mark(id)
+		}
+		if cfg.Auth.OTPLogPath != "" {
+			redirect, redErr := auth.ParseRedirect(post.Body)
+			if redErr == nil {
+				flow.Metrics = cfg.Coll
+				verifyCtx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+				if err := flow.ContinueFromRedirect(verifyCtx, redirect); err != nil {
+					if cfg.Log != nil {
+						cfg.Log.Fail("postRegisterVerify", err.Error())
+					}
+					if cfg.Coll != nil {
+						cfg.Coll.Record(0, 0, true)
+					}
+				}
+				cancel()
+			}
+		}
+		return
+	}
+
+	if post.StatusCode == 422 {
+		recordGuest(cfg.Checker, expect.Step{Label: "registerAccount (exists)", StatusCode: 422}, post, postErr)
+		runLogin(ctx, cfg, LoginPlan{WrongPassword: false})
+		return
+	}
+
+	recordGuest(cfg.Checker, expect.Step{Label: "registerAccount", StatusCode: 201}, post, postErr)
+}
+
+func runLogin(ctx context.Context, cfg GuestSessionConfig, plan LoginPlan) {
+	res, err := cfg.Client.Get("/login")
+	cfg.Checker.Assert(expect.Step{Label: "GET /login", StatusCode: 200}, res, err)
+	if !pauseStep(ctx, cfg.RNG, cfg.Log, "abrindo tela de login") {
+		return
+	}
+	if !pauseForm(ctx, cfg.RNG, cfg.Log, "digitando e-mail e senha") {
+		return
+	}
+
+	id := agent.NewIdentity(cfg.AgentID, cfg.Identity)
+	password := cfg.Identity.Password
+	expectStatus := 200
+	if plan.WrongPassword {
+		password = password + "-wrong"
+		expectStatus = 422
+	}
+
+	post, postErr := cfg.Client.PostJSON("/api/v1/auth/login", map[string]string{
+		"email":    id.Email,
+		"password": password,
+	})
+	recordGuest(cfg.Checker, expect.Step{Label: "loginWithPassword", StatusCode: expectStatus}, post, postErr)
+
+	if expectStatus == 200 && cfg.Registry != nil {
+		cfg.Registry.Mark(id)
+	}
+}
+
+func recordGuest(chk *expect.Checker, step expect.Step, res client.Result, err error) {
+	chk.Assert(step, res, err)
+}
+
+func intentSummary(intent GuestIntent) string {
+	switch intent.Branch {
+	case BranchBounce:
+		return "plano: bounce (sair após landing)"
+	case BranchStay:
+		return "plano: ficar na landing / version"
+	case BranchRegister:
+		return fmt.Sprintf("plano: cadastro (colisão primeiro=%v)", intent.Register.CollisionFirst)
+	case BranchLogin:
+		return fmt.Sprintf("plano: login (senha errada=%v, esperado HTTP %d)", intent.Login.WrongPassword, loginExpectStatus(intent.Login))
+	default:
+		return "plano: guest"
+	}
+}
+
+func loginExpectStatus(plan LoginPlan) int {
+	if plan.WrongPassword {
+		return 422
+	}
+	return 200
+}
+
+func RunGuestLoop(ctx context.Context, agentID int, baseURL string, timeout time.Duration, identity agent.IdentityConfig, authCfg auth.Config, reg *registry.Registry, rng *rand.Rand, coll *metrics.Collector, logs *agentlog.Registry) {
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		default:
+		}
+
+		c, err := client.New(baseURL, timeout)
+		if err != nil {
+			coll.Record(0, 0, true)
+			return
+		}
+
+		authCfg.Identity = identity
+		log := logs.For(agentID)
+		RunGuestSession(ctx, GuestSessionConfig{
+			AgentID:  agentID,
+			Log:      log,
+			Client:   c,
+			Checker:  &expect.Checker{Log: log, Coll: coll},
+			Identity: identity,
+			Auth:     authCfg,
+			Registry: reg,
+			RNG:      rng,
+			Coll:     coll,
+		})
+
+		if !pauseSessionGap(ctx, rng, log) {
+			return
+		}
+	}
+}

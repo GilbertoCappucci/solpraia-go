@@ -24,7 +24,8 @@ type Kind string
 const (
 	KindHTTP        Kind = "http"
 	KindAuthSession Kind = "auth_session"
-	KindAuthBearer  Kind = "auth_bearer"
+	KindAuthBearer   Kind = "auth_bearer"
+	KindJourneyGuest Kind = "journey_guest"
 )
 
 // Definition is a named load script.
@@ -94,6 +95,10 @@ func AuthBearer() Definition {
 	return Definition{Name: "auth_bearer", Kind: KindAuthBearer}
 }
 
+func JourneyGuest() Definition {
+	return Definition{Name: "journey_guest", Kind: KindJourneyGuest}
+}
+
 func Resolve(nameOrPath string) (Definition, error) {
 	nameOrPath = strings.TrimSpace(nameOrPath)
 	switch strings.ToLower(nameOrPath) {
@@ -103,6 +108,8 @@ func Resolve(nameOrPath string) (Definition, error) {
 		return AuthSession(), nil
 	case "auth_bearer", "auth-bearer":
 		return AuthBearer(), nil
+	case "journey_guest", "journey-guest":
+		return JourneyGuest(), nil
 	default:
 		if strings.HasSuffix(nameOrPath, ".json") || strings.Contains(nameOrPath, "/") {
 			return Load(nameOrPath)

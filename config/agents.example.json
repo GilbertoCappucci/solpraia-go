@@ -8,11 +8,11 @@
     "name_prefix": "Admin"
   },
   "personality": {
-    "think_min": "0s",
-    "think_max": "100ms",
-    "ramp_spread": "3s",
-    "pace_min": 0.85,
-    "pace_max": 1.15
+    "think_min": "15s",
+    "think_max": "45s",
+    "ramp_spread": "12s",
+    "pace_min": 1.15,
+    "pace_max": 1.55
   },
   "register": {
     "collision_rate": 0.15,

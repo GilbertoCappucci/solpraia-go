@@ -9,6 +9,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/solpraia/solpraia-go/internal/agentlog"
 	"github.com/solpraia/solpraia-go/internal/auth"
 	"github.com/solpraia/solpraia-go/internal/config"
 	"github.com/solpraia/solpraia-go/internal/metrics"
@@ -35,8 +36,17 @@ func main() {
 		os.Exit(2)
 	}
 
+	behaviorPath := os.Getenv(config.BehaviorConfigKey)
+	if behaviorPath == "" {
+		behaviorPath = config.DefaultBehaviorConfig
+	}
+	if err := config.LoadBehaviorFile(behaviorPath); err != nil {
+		fmt.Fprintf(os.Stderr, "behavior config: %v\n", err)
+		os.Exit(2)
+	}
+
 	baseURL := flag.String("base-url", config.BaseURL(), "solpraia-rust origin (no trailing slash)")
-	scenarioFlag := flag.String("scenario", config.Scenario(), "smoke | auth_session | auth_bearer | scenario .json")
+	scenarioFlag := flag.String("scenario", config.Scenario(), "smoke | journey_guest | auth_session | auth_bearer | scenario .json")
 	vus := flag.Int("vus", config.VUs(), "number of virtual users (goroutines)")
 	duration := flag.Duration("duration", config.Duration(), "test duration")
 	thinkMin := flag.Duration("think-min", config.ThinkMinFromSources(), "min pause between iterations per VU")
@@ -80,12 +90,14 @@ func main() {
 	}()
 
 	coll := metrics.NewCollector()
+	logs := agentlog.NewRegistry(*vus)
 	start := time.Now()
 	agentIdentity := config.AgentIdentityConfig()
 	ramp := config.RampSpreadFromSources()
 
 	fmt.Printf("solpraia-load scenario=%s kind=%s vus=%d duration=%s base-url=%s\n",
 		def.Name, def.Kind, *vus, *duration, *baseURL)
+	fmt.Println("logs: cada linha [HH:MM:SS] [agent N] … — resumo global no final")
 
 	_ = vu.Run(ctx, vu.RunConfig{
 		BaseURL:  *baseURL,
@@ -107,11 +119,14 @@ func main() {
 		},
 		Ramp:                ramp,
 		PersonalityDefaults: config.AgentDefaults(*thinkMin, *thinkMax, ramp),
+		Logs:                logs,
 	})
 
 	elapsed := time.Since(start)
 	summary := coll.Snapshot(elapsed)
+	fmt.Println("────────── resumo global ──────────")
 	fmt.Println(summary.Format())
+	logs.PrintPerAgentSummary(os.Stdout)
 
 	if summary.Errors > 0 {
 		os.Exit(1)

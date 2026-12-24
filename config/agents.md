@@ -39,7 +39,9 @@ Se `email_prefix` / `name_prefix` estiverem vazios, o simulador preenche conform
 | Seção | Campo | Descrição |
 | --- | --- | --- |
 | `identity` | `email_domain`, `password` | Contas sintéticas autenticadas |
-| `personality` | `think_min` / `think_max`, `ramp_spread`, `pace_min` / `pace_max` | Ritmo e rampa |
+| `personality` | `think_min` / `think_max`, `ramp_spread`, `pace_min` / `pace_max` | Ritmo entre iterações; `pace` &gt; 1 = mais lento |
+| `behavior.json` → `timing` | `step_*`, `form_*`, `session_gap_*` | Pausas na jornada guest (ler página, preencher form) |
+| `behavior.json` → `landing` | `think_min` / `think_max` | Tempo na home antes de decidir |
 | `register` | `collision_rate`, `max_attempts` | Colisões aleatórias no cadastro |
 
 Referência: [docs/agent-personalities.md](../docs/agent-personalities.md).

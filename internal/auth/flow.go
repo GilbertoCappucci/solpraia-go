@@ -100,8 +100,18 @@ func (f *Flow) Bootstrap(ctx context.Context, id agent.Identity, reg *registry.R
 }
 
 func (f *Flow) finishBootstrap(ctx context.Context, id agent.Identity, redirect string) error {
+	return f.ContinueFromRedirect(ctx, redirect)
+}
+
+// ContinueFromRedirect runs verification gates after register/login (session already set).
+func (f *Flow) ContinueFromRedirect(ctx context.Context, redirect string) error {
 	_, err := f.resolveGate(ctx, redirect)
 	return err
+}
+
+// ParseRedirect extracts data.redirect from an API JSON body.
+func ParseRedirect(body []byte) (string, error) {
+	return parseRedirect(body)
 }
 
 func (f *Flow) login(ctx context.Context, id agent.Identity) (string, error) {

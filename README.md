@@ -47,7 +47,7 @@ Abra o workspace multi-root quando for trabalhar nos três juntos:
 
 Cada **agente** é um ator sintético com **papel** **`admin`**, **`staff`**, **`customer`** ou **`guest`** (não logado) e **personalidade**: tempos entre requests, **rampa no início** (`StartDelay`), ritmo (`Pace`), etc. O **cenário** define *o quê* chamar na API; a personalidade define *como* e *quando*.
 
-Documentação completa: **[docs/agent-personalities.md](docs/agent-personalities.md)**.
+Documentação: **[docs/agent-personalities.md](docs/agent-personalities.md)** (papéis, cadastro) · **[docs/behavior-model.md](docs/behavior-model.md)** (jornada real: landing → decisões → API).
 
 **Hoje (fase 1):** o pacote `internal/vu` trata todos os agentes como clones anônimos — mesmo think time global, arranque simultâneo, sem login. O pacote `internal/agent` já define tipos e `SpawnPersonalities` para a fase 2.
 
@@ -124,7 +124,7 @@ Fases sugeridas:
 
 ## Estado atual
 
-**Fase 1–2** — smoke (`getApiVersion`); **auth** com agentes **admin1…adminN** (cadastro, OTP via log, `getAuthMe`); cenários **`auth_session`** (cookie) e **`auth_bearer`** (`issueAuthToken`). Ver [docs/agent-personalities.md](docs/agent-personalities.md).
+**Fase guest** — `journey_guest`: landing real, decisões (`config/behavior.json`), **status HTTP esperado** + `ALERT` no stderr se a API divergir. **Fase 1–2** — smoke; **auth** admin1…adminN (cadastro, OTP via log, `getAuthMe`); cenários **`auth_session`** (cookie) e **`auth_bearer`** (`issueAuthToken`). Ver [docs/agent-personalities.md](docs/agent-personalities.md).
 
 ```bash
 cd solpraia-go

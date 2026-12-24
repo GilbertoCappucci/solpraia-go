@@ -2,13 +2,14 @@ package vu
 
 import (
 	"context"
-	"fmt"
 	"math/rand"
 	"sync"
 	"time"
 
 	"github.com/solpraia/solpraia-go/internal/agent"
 	"github.com/solpraia/solpraia-go/internal/auth"
+	"github.com/solpraia/solpraia-go/internal/agentlog"
+	"github.com/solpraia/solpraia-go/internal/behavior"
 	"github.com/solpraia/solpraia-go/internal/client"
 	"github.com/solpraia/solpraia-go/internal/metrics"
 	"github.com/solpraia/solpraia-go/internal/registry"
@@ -37,6 +38,7 @@ type RunConfig struct {
 
 	Registry            *registry.Registry
 	PersonalityDefaults agent.Defaults
+	Logs                *agentlog.Registry
 }
 
 // Run executes until ctx is cancelled.
@@ -56,6 +58,9 @@ func Run(ctx context.Context, cfg RunConfig) error {
 	}
 	if cfg.Registry == nil {
 		cfg.Registry = registry.New()
+	}
+	if cfg.Logs == nil {
+		cfg.Logs = agentlog.NewRegistry(opts.VUs)
 	}
 
 	personalities := agent.SpawnPersonalities(opts.VUs, cfg.PersonalityDefaults, cfg.Seed)
@@ -87,12 +92,30 @@ func worker(ctx context.Context, cfg RunConfig, person agent.Personality) {
 	switch cfg.Scenario.Kind {
 	case scenario.KindAuthSession, scenario.KindAuthBearer:
 		runAuthWorker(ctx, cfg, person, rng)
+	case scenario.KindJourneyGuest:
+		runGuestWorker(ctx, cfg, person, rng)
 	default:
 		runHTTPWorker(ctx, cfg, person, rng)
 	}
 }
 
+func runGuestWorker(ctx context.Context, cfg RunConfig, person agent.Personality, rng *rand.Rand) {
+	behavior.RunGuestLoop(
+		ctx,
+		person.ID,
+		cfg.BaseURL,
+		cfg.Opts.HTTPTimeout,
+		cfg.Identity,
+		cfg.Auth,
+		cfg.Registry,
+		rng,
+		cfg.Coll,
+		cfg.Logs,
+	)
+}
+
 func runHTTPWorker(ctx context.Context, cfg RunConfig, person agent.Personality, rng *rand.Rand) {
+	log := cfg.Logs.For(person.ID)
 	c, err := client.New(cfg.BaseURL, cfg.Opts.HTTPTimeout)
 	if err != nil {
 		cfg.Coll.Record(0, 0, true)
@@ -106,6 +129,7 @@ func runHTTPWorker(ctx context.Context, cfg RunConfig, person agent.Personality,
 		default:
 		}
 
+		log.Doing("cenário HTTP " + cfg.Scenario.Name)
 		latencies, runErr := scenario.RunOnce(c, cfg.Scenario)
 		if runErr != nil {
 			var last time.Duration
@@ -113,10 +137,14 @@ func runHTTPWorker(ctx context.Context, cfg RunConfig, person agent.Personality,
 				last = latencies[len(latencies)-1]
 			}
 			cfg.Coll.Record(0, last, true)
+			log.Fail(cfg.Scenario.Name, runErr.Error())
 		} else {
+			var last time.Duration
 			for _, d := range latencies {
 				cfg.Coll.Record(200, d, false)
+				last = d
 			}
+			log.OK(cfg.Scenario.Name, 200, last)
 		}
 
 		if !sleep(ctx, person.ThinkPause(rng)) {
@@ -126,6 +154,7 @@ func runHTTPWorker(ctx context.Context, cfg RunConfig, person agent.Personality,
 }
 
 func runAuthWorker(ctx context.Context, cfg RunConfig, person agent.Personality, rng *rand.Rand) {
+	log := cfg.Logs.For(person.ID)
 	c, err := client.New(cfg.BaseURL, cfg.Opts.HTTPTimeout)
 	if err != nil {
 		cfg.Coll.Record(0, 0, true)
@@ -142,14 +171,15 @@ func runAuthWorker(ctx context.Context, cfg RunConfig, person agent.Personality,
 	cancel()
 	if err != nil {
 		cfg.Coll.Record(0, 0, true)
-		fmt.Printf("agent %d bootstrap failed: %v\n", person.ID, err)
+		log.Fail("bootstrap", err.Error())
 		return
 	}
+	log.Doing("autenticado; loop getAuthMe")
 
 	if cfg.Scenario.Kind == scenario.KindAuthBearer {
 		if _, err := flow.IssueBearer(id); err != nil {
 			cfg.Coll.Record(0, 0, true)
-			fmt.Printf("agent %d bearer failed: %v\n", person.ID, err)
+			log.Fail("issueAuthToken", err.Error())
 			return
 		}
 	}

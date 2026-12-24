@@ -38,6 +38,22 @@ func (r *Registry) OwnerByEmail(email string) (int, bool) {
 	return idx, ok
 }
 
+// OwnerByPhone returns agent index if the phone is known registered.
+func (r *Registry) OwnerByPhone(phone string) (int, bool) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	idx, ok := r.phones[phone]
+	return idx, ok
+}
+
+// HasAccount reports whether this agent identity was successfully registered or logged in this run.
+func (r *Registry) HasAccount(id agent.Identity) bool {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	idx, ok := r.emails[id.Email]
+	return ok && idx == id.Index
+}
+
 // RegisteredIndicesExcept returns indices with known accounts, excluding skip.
 func (r *Registry) RegisteredIndicesExcept(skip int) []int {
 	r.mu.RLock()

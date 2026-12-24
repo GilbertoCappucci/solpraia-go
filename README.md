@@ -118,7 +118,7 @@ Fases sugeridas:
 
 ## Segurança e dados
 
-- Rode **somente** contra ambientes de **dev/staging** com dados descartáveis. No **solpraia-rust**, use banco espelho: `createdb solpraia_rust_simulator`, `./scripts/migrate-simulator.sh`, depois `SOLPRAIA_GO=true` no `.env` do Rust (ver [docs/config.md](../solpraia-rust/docs/config.md)) para não poluir o `solpraia_rust` de dev manual.
+- Rode **somente** contra ambientes de **dev/staging** com dados descartáveis. No **solpraia-rust**, `SOLPRAIA_GO=true` aponta o servidor para `solpraia_rust_simulator` e **ignora `registration_limit`** (ver [docs/config.md](../solpraia-rust/docs/config.md)). No **solpraia-go**, `SOLPRAIA_SIMULATOR_DATABASE_URL` no `.env` — a cada run o load faz **`migrate:fresh` + `db:seed core`** nesse banco (pule com `--skip-simulator-reset` ou `SOLPRAIA_RESET_SIMULATOR_DB=false`). Crie o banco uma vez: `createdb solpraia_rust_simulator`.
 - Não commitar senhas reais: usar variáveis de ambiente ou arquivo local ignorado pelo Git (`.env`, `secrets.yaml`).
 - Respeitar `throttle` e políticas do servidor alvo; o simulador deve permitir reduzir VUs/RPS ao receber `429`.
 

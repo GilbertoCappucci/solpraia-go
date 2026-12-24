@@ -32,8 +32,9 @@ type GuestSessionConfig struct {
 // RunGuestSession executes one planned guest journey (landing → branch).
 func RunGuestSession(ctx context.Context, cfg GuestSessionConfig) {
 	intent := PlanGuestIntent(cfg.RNG)
+	id := agent.NewIdentity(cfg.AgentID, cfg.Identity)
 	if cfg.Log != nil {
-		cfg.Log.SessionStart(intentSummary(intent))
+		cfg.Log.SessionStart(intentSummary(intent, id, cfg.Registry))
 	}
 
 	res, err := cfg.Client.Get("/")
@@ -74,6 +75,10 @@ func runStay(ctx context.Context, cfg GuestSessionConfig) {
 
 func runRegister(ctx context.Context, cfg GuestSessionConfig, plan RegisterPlan) {
 	res, err := cfg.Client.Get("/register")
+	if res.StatusCode == 404 {
+		recordGuest(cfg.Checker, expect.Step{Label: "GET /register", StatusCode: 404}, res, err)
+		return
+	}
 	cfg.Checker.Assert(expect.Step{Label: "GET /register", StatusCode: 200}, res, err)
 	if !pauseStep(ctx, cfg.RNG, cfg.Log, "abrindo formulário de cadastro") {
 		return
@@ -89,8 +94,12 @@ func runRegister(ctx context.Context, cfg GuestSessionConfig, plan RegisterPlan)
 	if plan.CollisionFirst && cfg.Registry != nil {
 		collision := auth.PlanRegister(id, cfg.Identity, cfg.Registry, cfg.RNG, 1.0)
 		if collision.Intentional {
+			expectStatus := collisionExpectedStatus(collision, cfg.Registry)
 			collide, collideErr := cfg.Client.PostJSON("/api/v1/auth/register", collision.Body)
-			recordGuest(cfg.Checker, expect.Step{Label: "registerAccount (collision)", StatusCode: 422}, collide, collideErr)
+			recordGuest(cfg.Checker, expect.Step{
+				Label:      "registerAccount (collision)",
+				StatusCode: expectStatus,
+			}, collide, collideErr)
 			if !pauseForm(ctx, cfg.RNG, cfg.Log, "corrigindo dados do formulário") {
 				return
 			}
@@ -136,7 +145,15 @@ func runRegister(ctx context.Context, cfg GuestSessionConfig, plan RegisterPlan)
 
 	if post.StatusCode == 422 {
 		recordGuest(cfg.Checker, expect.Step{Label: "registerAccount (exists)", StatusCode: 422}, post, postErr)
+		if cfg.Registry != nil {
+			cfg.Registry.Mark(id)
+		}
 		runLogin(ctx, cfg, LoginPlan{WrongPassword: false})
+		return
+	}
+
+	if post.StatusCode == 404 {
+		recordGuest(cfg.Checker, expect.Step{Label: "registerAccount", StatusCode: 404}, post, postErr)
 		return
 	}
 
@@ -155,7 +172,7 @@ func runLogin(ctx context.Context, cfg GuestSessionConfig, plan LoginPlan) {
 
 	id := agent.NewIdentity(cfg.AgentID, cfg.Identity)
 	password := cfg.Identity.Password
-	expectStatus := 200
+	expectStatus := loginExpectedStatus(plan, id, cfg.Registry)
 	if plan.WrongPassword {
 		password = password + "-wrong"
 		expectStatus = 422
@@ -176,7 +193,7 @@ func recordGuest(chk *expect.Checker, step expect.Step, res client.Result, err e
 	chk.Assert(step, res, err)
 }
 
-func intentSummary(intent GuestIntent) string {
+func intentSummary(intent GuestIntent, id agent.Identity, reg *registry.Registry) string {
 	switch intent.Branch {
 	case BranchBounce:
 		return "plano: bounce (sair após landing)"
@@ -185,17 +202,15 @@ func intentSummary(intent GuestIntent) string {
 	case BranchRegister:
 		return fmt.Sprintf("plano: cadastro (colisão primeiro=%v)", intent.Register.CollisionFirst)
 	case BranchLogin:
-		return fmt.Sprintf("plano: login (senha errada=%v, esperado HTTP %d)", intent.Login.WrongPassword, loginExpectStatus(intent.Login))
+		return fmt.Sprintf(
+			"plano: login (conta conhecida=%v, senha errada=%v, esperado HTTP %d)",
+			reg != nil && reg.HasAccount(id),
+			intent.Login.WrongPassword,
+			loginExpectedStatus(intent.Login, id, reg),
+		)
 	default:
 		return "plano: guest"
 	}
-}
-
-func loginExpectStatus(plan LoginPlan) int {
-	if plan.WrongPassword {
-		return 422
-	}
-	return 200
 }
 
 func RunGuestLoop(ctx context.Context, agentID int, baseURL string, timeout time.Duration, identity agent.IdentityConfig, authCfg auth.Config, reg *registry.Registry, rng *rand.Rand, coll *metrics.Collector, logs *agentlog.Registry) {

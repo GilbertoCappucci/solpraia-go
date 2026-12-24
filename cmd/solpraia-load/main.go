@@ -14,6 +14,7 @@ import (
 	"github.com/solpraia/solpraia-go/internal/config"
 	"github.com/solpraia/solpraia-go/internal/metrics"
 	"github.com/solpraia/solpraia-go/internal/scenario"
+	"github.com/solpraia/solpraia-go/internal/simdb"
 	"github.com/solpraia/solpraia-go/internal/vu"
 )
 
@@ -53,6 +54,7 @@ func main() {
 	thinkMax := flag.Duration("think-max", config.ThinkMaxFromSources(), "max pause between iterations per VU")
 	timeout := flag.Duration("timeout", config.HTTPTimeout(), "per-request HTTP timeout")
 	agentsFlag := flag.String("agents-config", agentsConfigPath, "JSON file: role, personality, register, identity")
+	skipDBReset := flag.Bool("skip-simulator-reset", false, "do not migrate:fresh+seed core on solpraia_rust_simulator")
 	flag.Parse()
 
 	if *agentsFlag != agentsConfigPath {
@@ -66,6 +68,24 @@ func main() {
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "scenario: %v\n", err)
 		os.Exit(2)
+	}
+
+	if config.ResetSimulatorOnStart() && !*skipDBReset {
+		prepCtx, prepCancel := context.WithTimeout(context.Background(), simdb.DefaultPrepareTimeout)
+		defer prepCancel()
+		rustRoot := config.RustProjectRoot()
+		if rustRoot == "" {
+			rustRoot = simdb.ResolveRustRoot()
+		}
+		err := simdb.Prepare(prepCtx, simdb.Config{
+			RustRoot:     rustRoot,
+			DatabaseURL:  config.DatabaseURL(),
+			SimulatorURL: config.SimulatorDatabaseURL(),
+		})
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "simulator db: %v\n", err)
+			os.Exit(2)
+		}
 	}
 
 	if def.Kind == scenario.KindAuthSession || def.Kind == scenario.KindAuthBearer {

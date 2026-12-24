@@ -9,7 +9,6 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/solpraia/solpraia-go/internal/agent"
 	"github.com/solpraia/solpraia-go/internal/auth"
 	"github.com/solpraia/solpraia-go/internal/config"
 	"github.com/solpraia/solpraia-go/internal/metrics"
@@ -76,6 +75,8 @@ func main() {
 
 	coll := metrics.NewCollector()
 	start := time.Now()
+	agentIdentity := config.AgentIdentityConfig()
+	ramp := config.RampSpreadFromSources()
 
 	fmt.Printf("solpraia-load scenario=%s kind=%s vus=%d duration=%s base-url=%s\n",
 		def.Name, def.Kind, *vus, *duration, *baseURL)
@@ -90,15 +91,16 @@ func main() {
 			HTTPTimeout: *timeout,
 		},
 		Coll: coll,
-		Identity: config.AgentIdentityConfig(),
+		Identity: agentIdentity,
 		Auth: auth.Config{
-			Password:            config.AgentIdentityConfig().Password,
+			Password:            agentIdentity.Password,
+			Identity:            agentIdentity,
 			OTPLogPath:          config.OTPLogPath(),
 			CollisionRate:       config.RegisterCollisionRateFromSources(),
 			MaxRegisterAttempts: config.RegisterMaxAttempts(),
 		},
-		Ramp:                config.RampSpreadFromSources(),
-		PersonalityDefaults: config.AgentDefaults(*thinkMin, *thinkMax, config.RampSpreadFromSources()),
+		Ramp:                ramp,
+		PersonalityDefaults: config.AgentDefaults(*thinkMin, *thinkMax, ramp),
 	})
 
 	elapsed := time.Since(start)

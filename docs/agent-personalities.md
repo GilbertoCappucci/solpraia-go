@@ -47,6 +47,10 @@ A **velocidade no início** é sobretudo **`StartDelay` + `RampUpWindow`**: agen
 | **Admin** | 5–30 s | 0–5 s | 1,2–1,8 | login → relatórios / dashboard API |
 | **Anonymous smoke** | 0–100 ms | 0 | 1,0 | só `getApiVersion` |
 
+## Arquivo `config/agents.json`
+
+Comportamento (papel, `pace`, colisão de cadastro, prefixos adminN) é editável em **[config/agents.json](../config/agents.json)** — veja **[config/agents.md](../config/agents.md)**. O `.env` continua para URL, VUs, cenário e `SOLPRAIA_OTP_LOG_PATH`.
+
 ## Contas sintéticas adminN (fase 2)
 
 Cada agente `ID = n` é um **dono** independente:

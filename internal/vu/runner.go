@@ -58,7 +58,6 @@ func Run(ctx context.Context, cfg RunConfig) error {
 		cfg.Registry = registry.New()
 	}
 
-	think := agent.ThinkProfile{Min: opts.ThinkMin, Max: opts.ThinkMax}
 	personalities := agent.SpawnPersonalities(opts.VUs, cfg.PersonalityDefaults, cfg.Seed)
 
 	var wg sync.WaitGroup

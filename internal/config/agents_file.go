@@ -122,6 +122,7 @@ func AgentIdentityConfig() agent.IdentityConfig {
 	if v := os.Getenv(AgentEmailDomainKey); v != "" {
 		cfg.EmailDomain = v
 	}
+	cfg.ApplyRoleDefaults(AgentRole())
 	return cfg
 }
 
@@ -185,17 +186,29 @@ func RegisterMaxAttempts() int {
 
 func parseRole(raw string) agent.Role {
 	switch strings.ToLower(strings.TrimSpace(raw)) {
-	case "staff":
-		return agent.RoleStaff
 	case "admin":
 		return agent.RoleAdmin
+	case "staff":
+		return agent.RoleStaff
+	case "customer":
+		return agent.RoleCustomer
 	case "guest":
 		return agent.RoleGuest
-	case "anonymous":
-		return agent.RoleAnonymous
+	case "anonymous": // legado → guest (não logado)
+		return agent.RoleGuest
 	default:
 		return ""
 	}
+}
+
+// AgentRole returns the configured role or admin when auth scenarios expect owners.
+func AgentRole() agent.Role {
+	if agentsLoaded {
+		if role := parseRole(agentsFile.Role); role != "" {
+			return role
+		}
+	}
+	return agent.RoleAdmin
 }
 
 func parseDurationField(raw string) (time.Duration, bool) {

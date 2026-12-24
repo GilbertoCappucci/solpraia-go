@@ -58,9 +58,15 @@ func main() {
 		os.Exit(2)
 	}
 
-	if (def.Kind == scenario.KindAuthSession || def.Kind == scenario.KindAuthBearer) && config.OTPLogPath() == "" {
-		fmt.Fprintf(os.Stderr, "auth scenarios require SOLPRAIA_OTP_LOG_PATH (dev log with mail/SMS OTP). See docs/agent-personalities.md\n")
-		os.Exit(2)
+	if def.Kind == scenario.KindAuthSession || def.Kind == scenario.KindAuthBearer {
+		if !config.AgentRole().RequiresAuth() {
+			fmt.Fprintf(os.Stderr, "auth scenarios require role admin, staff, or customer in config/agents.json (guest is not logged in)\n")
+			os.Exit(2)
+		}
+		if config.OTPLogPath() == "" {
+			fmt.Fprintf(os.Stderr, "auth scenarios require SOLPRAIA_OTP_LOG_PATH (dev log with mail/SMS OTP). See docs/agent-personalities.md\n")
+			os.Exit(2)
+		}
 	}
 
 	ctx, cancel := context.WithTimeout(context.Background(), *duration)

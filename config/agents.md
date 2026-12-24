@@ -1,6 +1,6 @@
 # Configuração de agentes (`agents.json`)
 
-Comportamento dos **agentes sintéticos** (papel, ritmo, cadastro, identidade adminN) fica neste arquivo JSON. O **`.env`** continua para alvo (`BASE_URL`), cenário, VUs, duração e OTP log.
+Comportamento dos **agentes sintéticos** (papel, ritmo, cadastro, identidade) neste JSON. O **`.env`** continua para alvo (`BASE_URL`), cenário, VUs, duração e OTP log.
 
 ## Arquivo
 
@@ -8,30 +8,38 @@ Comportamento dos **agentes sintéticos** (papel, ritmo, cadastro, identidade ad
 cp config/agents.example.json config/agents.json
 ```
 
-Caminho alternativo: `SOLPRAIA_AGENTS_CONFIG=/outro/agents.json` ou flag `--agents-config`.
+`SOLPRAIA_AGENTS_CONFIG` ou `--agents-config` para outro caminho. `config/agents.json` está no **gitignore** (senha).
 
-`config/agents.json` está no **`.gitignore`** (senha).
+## Papéis (`role`) — canônicos
+
+| Valor | Quem é | Auth / cadastro |
+| --- | --- | --- |
+| **`admin`** | Dono do estabelecimento | `registerAccount` / login — padrão atual (`admin1@…`) |
+| **`staff`** | Operador da barraca | Login (convite staff futuro); prefixos default `staff1@` |
+| **`customer`** | Cliente com conta | Login/cadastro cliente (futuro); prefixo `customer1@` |
+| **`guest`** | **Não logado** | Sem sessão; rotas públicas / cardápio QR — cenários sem login |
+
+Valor legado `anonymous` é tratado como **`guest`**.
+
+Cenários **`auth_session`** / **`auth_bearer`** exigem papel com auth (`admin`, `staff`, `customer`). **`guest`** usa só fluxos públicos (ex. smoke / guest API quando existir).
+
+### Prefixos de identidade
+
+Se `email_prefix` / `name_prefix` estiverem vazios, o simulador preenche conforme o `role` (`admin` → `admin`/`Admin`, `staff` → `staff`/`Staff`, etc.). **`guest`** não usa bloco `identity` na prática.
 
 ## Precedência
 
-1. **Flags CLI** — `--think-min`, `--vus`, etc.
-2. **Variáveis `SOLPRAIA_*`** no shell / `.env` — sobrescrevem o JSON quando definidas.
-3. **`config/agents.json`**
-4. **Defaults no código**
+1. Flags CLI (`--think-min`, …)
+2. `SOLPRAIA_*` no `.env` (quando definido)
+3. `config/agents.json`
+4. Defaults no código
 
-## Campos
+## Demais campos
 
 | Seção | Campo | Descrição |
 | --- | --- | --- |
-| `role` | | `staff`, `admin`, `guest`, `anonymous` — arquétipo (`SpawnPersonalities`) |
-| `identity` | `email_domain` | Domínio (`admin1@…`) |
-| | `password` | Senha compartilhada dos adminN |
-| | `email_prefix` | Default `admin` → `admin1@` |
-| | `name_prefix` | Default `Admin` → `Admin1` |
-| `personality` | `think_min` / `think_max` | Pausa entre iterações (`50ms`, `2s`) |
-| | `ramp_spread` | Máx. atraso inicial por agente |
-| | `pace_min` / `pace_max` | Multiplicador de velocidade (0.85–1.15) |
-| `register` | `collision_rate` | 0–1 — chance de e-mail/telefone duplicado |
-| | `max_attempts` | Tentativas de cadastro antes de desistir |
+| `identity` | `email_domain`, `password` | Contas sintéticas autenticadas |
+| `personality` | `think_min` / `think_max`, `ramp_spread`, `pace_min` / `pace_max` | Ritmo e rampa |
+| `register` | `collision_rate`, `max_attempts` | Colisões aleatórias no cadastro |
 
 Referência: [docs/agent-personalities.md](../docs/agent-personalities.md).

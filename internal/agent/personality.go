@@ -5,16 +5,36 @@ import (
 	"time"
 )
 
-// Role is the product-facing archetype of a synthetic user.
+// Role is the product-facing archetype of a synthetic user (config/agents.json "role").
+//
+// Papéis canônicos SolPraia:
+//   - admin    — dono; cadastro registerAccount (admin1@…)
+//   - staff    — operador da barraca (login; convite futuro)
+//   - customer — cliente com conta (pendura / app cliente futuro)
+//   - guest    — não logado; rotas públicas (QR m/{token}), sem sessão
 type Role string
 
 const (
-	RoleAnonymous Role = "anonymous"
-	RoleStaff     Role = "staff"
-	RoleAdmin     Role = "admin"
-	RoleGuest     Role = "guest"
-	RoleCustomer  Role = "customer"
+	RoleAdmin    Role = "admin"
+	RoleStaff    Role = "staff"
+	RoleCustomer Role = "customer"
+	RoleGuest    Role = "guest"
 )
+
+// ValidRoles lists accepted config values.
+func ValidRoles() []Role {
+	return []Role{RoleAdmin, RoleStaff, RoleCustomer, RoleGuest}
+}
+
+// RequiresAuth is true for roles that use login/register in auth scenarios.
+func (r Role) RequiresAuth() bool {
+	switch r {
+	case RoleAdmin, RoleStaff, RoleCustomer:
+		return true
+	default:
+		return false
+	}
+}
 
 // ThinkProfile bounds pause between scenario iterations.
 type ThinkProfile struct {
@@ -41,10 +61,10 @@ type Defaults struct {
 	StartDelayMax time.Duration
 }
 
-// DefaultStaffForAuth is the baseline archetype for phase 2 (login + getAuthMe).
+// DefaultStaffForAuth is the baseline for auth scenarios (role overridden from agents.json).
 func DefaultStaffForAuth(think ThinkProfile, rampSpread time.Duration) Defaults {
 	return Defaults{
-		Role:          RoleStaff,
+		Role:          RoleAdmin,
 		Think:         think,
 		RampSpread:    rampSpread,
 		PaceMin:       0.85,
@@ -59,7 +79,7 @@ func SpawnPersonalities(n int, def Defaults, seed int64) []Personality {
 		return nil
 	}
 	if def.Role == "" {
-		def.Role = RoleAnonymous
+		def.Role = RoleGuest
 	}
 	if def.PaceMin <= 0 {
 		def.PaceMin = 1

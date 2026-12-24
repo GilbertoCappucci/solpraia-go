@@ -1,6 +1,6 @@
 {
-  "_comment": "Copie para config/agents.json — comportamento dos agentes (gitignore). Env SOLPRAIA_* e flags CLI ainda podem sobrescrever.",
-  "role": "staff",
+  "_comment": "Papéis: admin | staff | customer | guest (não logado). Copie para config/agents.json.",
+  "role": "admin",
   "identity": {
     "email_domain": "solpraia.com.br",
     "password": "45rtfgvb",
@@ -17,5 +17,11 @@
   "register": {
     "collision_rate": 0.15,
     "max_attempts": 12
+  },
+  "_identity_hints": {
+    "admin": { "email_prefix": "admin", "name_prefix": "Admin" },
+    "staff": { "email_prefix": "staff", "name_prefix": "Staff" },
+    "customer": { "email_prefix": "customer", "name_prefix": "Customer" },
+    "guest": "sem identity — cenários públicos sem login"
   }
 }

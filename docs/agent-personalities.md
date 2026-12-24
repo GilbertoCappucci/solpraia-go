@@ -9,7 +9,7 @@ O simulador não modela apenas “N threads batendo na API”. Cada **agente** �
 | **Agente** | Goroutine de longa duração + cliente HTTP + estado (cookies, token, sale location, carrinho guest, etc.) |
 | **VU** (legado no código) | Sinônimo temporário de agente anônimo na fase 1; tende a virar `internal/agent` |
 | **Personalidade** | Parâmetros de comportamento do agente (tempos, rampa, variância, tolerância a erro) |
-| **Arquétipo / papel** | Tipo de usuário SolPraia: guest, staff, admin, cliente (pendura), etc. — define roteiros permitidos e autenticação |
+| **Arquétipo / papel** | **`admin`**, **`staff`**, **`customer`**, **`guest`** (não logado) — define roteiros e se há sessão |
 | **Cenário** | Script de passos HTTP compartilhável; vários arquétipos podem rodar o mesmo ou cenários diferentes numa **mistura** futura |
 
 ## Intenção de produto
@@ -25,7 +25,7 @@ Propriedades planejadas. **Negrito** = prioridade para as próximas fases.
 
 | Propriedade | Descrição | Fase |
 | --- | --- | --- |
-| **`Role`** | `anonymous`, `staff`, `admin`, `guest`, `customer`, … | 2+ |
+| **`Role`** | `admin`, `staff`, `customer`, `guest` | `config/agents.json` |
 | **`ThinkTime`** | Pausa entre iterações do roteiro (`min`/`max` ou distribuição) | 1 (global), **2** (por agente) |
 | **`StartDelay` (rampa)** | Atraso antes do primeiro request — evita que todos os agentes batam juntos no “início” | **2** |
 | **`Pace`** | Multiplicador >0 nos tempos (1.0 = normal; 0.5 = mais rápido; 2.0 = mais lento) | 2 |
@@ -45,7 +45,7 @@ A **velocidade no início** é sobretudo **`StartDelay` + `RampUpWindow`**: agen
 | **Staff PDV** | 0,5–3 s | 0–2 s espalhado | 0,9–1,1 | login → `getAuthMe` → menu/checkout |
 | **Guest QR** | 2–15 s | 0–10 s | 1,0–1,5 | hub guest → menu (sem login) |
 | **Admin** | 5–30 s | 0–5 s | 1,2–1,8 | login → relatórios / dashboard API |
-| **Anonymous smoke** | 0–100 ms | 0 | 1,0 | só `getApiVersion` |
+| **Guest (não logado)** | 0–100 ms | 0 | 1,0 | smoke / API pública |
 
 ## Arquivo `config/agents.json`
 
@@ -99,11 +99,10 @@ Isso exercita validação de unicidade sem travar o agente: o simulador sempre s
 
 | Papel | Auth | Notas |
 | --- | --- | --- |
-| `anonymous` | Nenhuma | Smoke, health |
-| `staff` | `loginWithPassword` + sessão ou Bearer | Operação barraca; sale location na sessão/header |
-| `admin` | Idem, conta proprietária | Gestão, relatórios, mais leituras |
-| `guest` | Token QR + geo (quando API existir) | Rota pública `m/{token}` espelhada em API |
-| `customer` | Conta cliente / pendura (futuro) | Menor volume, fluxos de pagamento |
+| **`admin`** | `registerAccount` / `loginWithPassword` + sessão ou Bearer | Dono; `admin1@…` no simulador |
+| **`staff`** | Login (+ convite futuro) | Operação barraca; `X-Sale-Location-Id` quando exigido |
+| **`customer`** | Login/cadastro cliente (futuro) | Conta de praia / pendura |
+| **`guest`** | **Nenhuma** (não logado) | QR público `m/{token}` quando API existir; sem cookie |
 
 O app **solpraia-print** não é agente HTTP de carga neste repo (poll de impressão é outro perfil, se um dia simularmos).
 

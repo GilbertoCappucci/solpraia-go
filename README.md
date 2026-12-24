@@ -45,7 +45,7 @@ Abra o workspace multi-root quando for trabalhar nos três juntos:
 
 ### Agentes e personalidades
 
-Cada **agente** é um ator sintético (goroutine + cliente HTTP + estado futuro) com **papel** no produto (staff, guest, admin, …) e **personalidade**: tempos entre requests, **rampa no início** (`StartDelay`), ritmo (`Pace`), etc. O **cenário** define *o quê* chamar na API; a personalidade define *como* e *quando*.
+Cada **agente** é um ator sintético com **papel** **`admin`**, **`staff`**, **`customer`** ou **`guest`** (não logado) e **personalidade**: tempos entre requests, **rampa no início** (`StartDelay`), ritmo (`Pace`), etc. O **cenário** define *o quê* chamar na API; a personalidade define *como* e *quando*.
 
 Documentação completa: **[docs/agent-personalities.md](docs/agent-personalities.md)**.
 

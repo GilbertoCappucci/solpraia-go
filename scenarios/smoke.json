@@ -1,0 +1,11 @@
+{
+  "name": "smoke",
+  "steps": [
+    {
+      "operationId": "getApiVersion",
+      "method": "GET",
+      "path": "/api/v1/version",
+      "expectStatus": 200
+    }
+  ]
+}

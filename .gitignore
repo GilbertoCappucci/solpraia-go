@@ -1,0 +1,14 @@
+# Binaries
+/solpraia-load
+/bin/
+
+# Go
+*.exe
+*.test
+*.out
+vendor/
+.gocache/
+
+# Local secrets
+.env
+secrets.yaml

@@ -25,6 +25,18 @@ func TestFindCodeForEmail(t *testing.T) {
 	}
 }
 
+func TestSMSBeforeResendStillInChunk(t *testing.T) {
+	// SMS enfileirado ao concluir e-mail; offset no início do passo phone (antes do resend) deve enxergar.
+	chunk := `[queue] INFO laravel::sms: SMS logged to=+5511123456789
+[queue] DEBUG laravel::sms: SMS logged text text="code is 445926."
+[server] POST /api/v1/auth/phone-verification/resend`
+	opts := WaitOptions{SinceOffset: 0, Phone: "+5511123456789", Kind: KindSMS}
+	got := findCodeInChunk(chunk, opts)
+	if got != "445926" {
+		t.Fatalf("got %q", got)
+	}
+}
+
 func TestFindCodeSMS(t *testing.T) {
 	chunk := `[queue] INFO laravel::sms: SMS logged id=a from=x to=+55111123456789 "SMS logged"
 [queue] DEBUG laravel::sms: SMS logged text id=a text="Your SolPraia verification code is 442211."`

@@ -10,14 +10,16 @@ import (
 )
 
 // AbortFunc stops the entire run (all agents). Set on Registry via SetAbortController.
-type AbortFunc func(reason string)
+type AbortFunc func(agentID int, reason string)
 
 // Registry holds one logger/stats block per agent ID.
 type Registry struct {
 	mu     sync.Mutex
-	agents map[int]*Agent
-	file   *os.File
-	abort  AbortFunc
+	agents           map[int]*Agent
+	file             *os.File
+	abort            AbortFunc
+	abortReason      string
+	abortOriginAgent int
 }
 
 // Agent logs activity for a single synthetic user.
@@ -30,9 +32,10 @@ type Agent struct {
 	sessions int
 	requests int
 	errors   int
-	alerts   int
-	current  string
-	lastOK   string
+	alerts    int
+	current   string
+	lastOK    string
+	lastFatal string
 }
 
 // NewRegistry prepares loggers for agent IDs 1..vus.
@@ -91,14 +94,36 @@ func (r *Registry) RunLogPath() string {
 	return r.file.Name()
 }
 
-// SetAbortController wires fail-fast: any Alert/Fail on an agent stops the whole run.
+// SetAbortController wires fail-fast: only Fail on an agent stops the whole run (Alert is recoverable).
 func (r *Registry) SetAbortController(abort AbortFunc) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.abort = abort
-	for _, a := range r.agents {
-		a.abort = abort
+	r.abort = func(agentID int, reason string) {
+		if r.abortReason == "" {
+			r.abortReason = reason
+			r.abortOriginAgent = agentID
+		}
+		if abort != nil {
+			abort(agentID, reason)
+		}
 	}
+	for _, a := range r.agents {
+		a.abort = r.abort
+	}
+}
+
+// AbortReason is the first fail-fast message that stopped the run.
+func (r *Registry) AbortReason() string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.abortReason
+}
+
+// AbortOriginAgent is the agent ID that triggered fail-fast (0 if unknown).
+func (r *Registry) AbortOriginAgent() int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.abortOriginAgent
 }
 
 // For returns the logger for an agent (fallback ID for unknown).
@@ -155,16 +180,15 @@ func (a *Agent) SessionEnd(reason string) {
 	a.emit("— agente encerrado — %s", reason)
 }
 
-// Alert logs contract or flow failure.
+// Alert logs a contract mismatch (HTTP status differed from the plan). The guest agent may replan;
+// this does not stop other VUs.
 func (a *Agent) Alert(label string, expect, got int, detail string) {
 	a.mu.Lock()
-	a.errors++
 	a.alerts++
 	a.mu.Unlock()
 	line := fmt.Sprintf("ALERT %s esperado=%d obtido=%d %s", label, expect, got, detail)
 	fmt.Fprintf(os.Stderr, "[agent %d] %s\n", a.ID, line)
 	a.mirror(line)
-	a.stopRun(fmt.Sprintf("agent %d: %s (esperado HTTP %d)", a.ID, label, expect))
 }
 
 // Fail logs non-HTTP flow errors (bootstrap, verify).
@@ -174,15 +198,26 @@ func (a *Agent) Fail(step, detail string) {
 	a.alerts++
 	a.mu.Unlock()
 	line := fmt.Sprintf("FALHA %s: %s", step, detail)
+	a.mu.Lock()
+	a.lastFatal = line
+	a.mu.Unlock()
 	fmt.Fprintf(os.Stderr, "[agent %d] %s\n", a.ID, line)
 	a.mirror(line)
-	a.stopRun(fmt.Sprintf("agent %d: FALHA %s", a.ID, step))
+	a.stopRun(fmt.Sprintf("agent %d: FALHA %s — %s", a.ID, step, detail))
 }
 
 func (a *Agent) stopRun(reason string) {
 	if a.abort != nil {
-		a.abort(reason)
+		a.abort(a.ID, reason)
 	}
+}
+
+// Interrupted logs that this agent stopped because another agent failed (no extra alert count).
+func (a *Agent) Interrupted(reason string) {
+	a.mu.Lock()
+	a.current = reason
+	a.mu.Unlock()
+	a.emit("— interrompido (fail-fast) — %s", reason)
 }
 
 // RecordRequest updates counters (when not using OK/Alert paths).
@@ -203,7 +238,8 @@ type Stats struct {
 	Errors   int
 	Alerts   int
 	Current  string
-	LastOK   string
+	LastOK    string
+	LastFatal string
 }
 
 func (a *Agent) Snapshot() Stats {
@@ -215,8 +251,9 @@ func (a *Agent) Snapshot() Stats {
 		Requests: a.requests,
 		Errors:   a.errors,
 		Alerts:   a.alerts,
-		Current:  a.current,
-		LastOK:   a.lastOK,
+		Current:   a.current,
+		LastOK:    a.lastOK,
+		LastFatal: a.lastFatal,
 	}
 }
 
@@ -266,6 +303,9 @@ func (r *Registry) PrintGlobalSummary(w io.Writer, metricsBlock string) {
 		"agentes: sessões=%d requests=%d errors=%d alerts=%d\n",
 		t.Sessions, t.Requests, t.Errors, t.Alerts,
 	)
+	if reason := r.AbortReason(); reason != "" {
+		fmt.Fprintf(w, "fail-fast origem=agent %d\n  %s\n", r.AbortOriginAgent(), reason)
+	}
 }
 
 // WriteFinalReport appends global + per-agent summaries to the run log file.
@@ -291,12 +331,20 @@ func (r *Registry) PrintPerAgentSummary(w io.Writer) {
 
 	sortInts(ids)
 	fmt.Fprintln(w, "────────── por agente ──────────")
+	origin := r.AbortOriginAgent()
 	for _, id := range ids {
 		st := r.For(id).Snapshot()
+		tag := ""
+		if origin > 0 && id == origin {
+			tag = "  ← origem fail-fast"
+		}
 		fmt.Fprintf(w,
-			"[agent %d] sessões=%d requests=%d errors=%d alerts=%d último_ok=%q agora=%q\n",
-			st.ID, st.Sessions, st.Requests, st.Errors, st.Alerts, st.LastOK, st.Current,
+			"[agent %d] sessões=%d requests=%d errors=%d alerts=%d último_ok=%q agora=%q%s\n",
+			st.ID, st.Sessions, st.Requests, st.Errors, st.Alerts, st.LastOK, st.Current, tag,
 		)
+		if st.LastFatal != "" {
+			fmt.Fprintf(w, "          último_erro: %s\n", st.LastFatal)
+		}
 	}
 }
 

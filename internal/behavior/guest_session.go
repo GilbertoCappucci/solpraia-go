@@ -2,6 +2,7 @@ package behavior
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"math/rand"
 	"time"
@@ -21,6 +22,7 @@ type GuestSessionConfig struct {
 	AgentID  int
 	Client   *client.Client
 	Log      *agentlog.Agent
+	LoadLogs *agentlog.Registry
 	Checker  *expect.Checker
 	Identity agent.IdentityConfig
 	Auth     auth.Config
@@ -50,9 +52,9 @@ func RunGuestSession(ctx context.Context, cfg GuestSessionConfig) {
 	case BranchStay:
 		runStay(ctx, cfg)
 	case BranchRegister:
-		runRegister(ctx, cfg, intent.Register)
+		runRegister(ctx, cfg, intent.Register, 0)
 	case BranchLogin:
-		runLogin(ctx, cfg, intent.Login)
+		runLogin(ctx, cfg, intent.Login, 0)
 	}
 }
 
@@ -73,7 +75,9 @@ func runStay(ctx context.Context, cfg GuestSessionConfig) {
 	}
 }
 
-func runRegister(ctx context.Context, cfg GuestSessionConfig, plan RegisterPlan) {
+const maxAuthRecoveryHops = 6
+
+func runRegister(ctx context.Context, cfg GuestSessionConfig, plan RegisterPlan, recoveryHop int) {
 	res, err := cfg.Client.Get("/register")
 	if res.StatusCode == 404 {
 		recordGuest(cfg.Checker, expect.Step{Label: "GET /register", StatusCode: 404}, res, err)
@@ -134,7 +138,7 @@ func runRegister(ctx context.Context, cfg GuestSessionConfig, plan RegisterPlan)
 		if cfg.Registry != nil {
 			cfg.Registry.Mark(id)
 		}
-		runLogin(ctx, cfg, LoginPlan{WrongPassword: false})
+		runLogin(ctx, cfg, LoginPlan{WrongPassword: false}, recoveryHop+1)
 		return
 	}
 
@@ -190,16 +194,31 @@ func runRegisterVerification(ctx context.Context, cfg GuestSessionConfig, flow *
 	verifyCtx, cancel := context.WithTimeout(ctx, 8*time.Minute)
 	defer cancel()
 	if err := flow.ContinueFromRedirect(verifyCtx, redirect); err != nil {
-		if cfg.Log != nil {
-			cfg.Log.Fail("postRegisterVerify", err.Error())
-		}
-		if cfg.Coll != nil {
-			cfg.Coll.Record(0, 0, true)
-		}
+		handleVerifyError(cfg, err)
 	}
 }
 
-func runLogin(ctx context.Context, cfg GuestSessionConfig, plan LoginPlan) {
+func handleVerifyError(cfg GuestSessionConfig, err error) {
+	if err == nil {
+		return
+	}
+	if errors.Is(err, context.Canceled) && cfg.LoadLogs != nil {
+		if reason := cfg.LoadLogs.AbortReason(); reason != "" {
+			if cfg.LoadLogs.AbortOriginAgent() != cfg.AgentID && cfg.Log != nil {
+				cfg.Log.Interrupted(reason)
+			}
+			return
+		}
+	}
+	if cfg.Log != nil {
+		cfg.Log.Fail("postRegisterVerify", err.Error())
+	}
+	if cfg.Coll != nil {
+		cfg.Coll.Record(0, 0, true)
+	}
+}
+
+func runLogin(ctx context.Context, cfg GuestSessionConfig, plan LoginPlan, recoveryHop int) {
 	res, err := cfg.Client.Get("/login")
 	cfg.Checker.Assert(expect.Step{Label: "GET /login", StatusCode: 200}, res, err)
 	if !pauseStep(ctx, cfg.RNG, cfg.Log, "abrindo tela de login") {
@@ -221,7 +240,7 @@ func runLogin(ctx context.Context, cfg GuestSessionConfig, plan LoginPlan) {
 		"email":    id.Email,
 		"password": password,
 	})
-	recordGuest(cfg.Checker, expect.Step{Label: "loginWithPassword", StatusCode: expectStatus}, post, postErr)
+	matched := recordGuest(cfg.Checker, expect.Step{Label: "loginWithPassword", StatusCode: expectStatus}, post, postErr)
 
 	if post.StatusCode == 200 || post.StatusCode == 201 {
 		if cfg.Registry != nil {
@@ -234,6 +253,14 @@ func runLogin(ctx context.Context, cfg GuestSessionConfig, plan LoginPlan) {
 			ActiveIdentity: id,
 		}
 		runLoginAfterSuccess(ctx, cfg, flow, post.Body)
+		return
+	}
+
+	if !plan.WrongPassword && !matched && recoveryHop < maxAuthRecoveryHops {
+		if cfg.Log != nil {
+			cfg.Log.Doing(fmt.Sprintf("login fora do plano (hop %d/%d); tentando cadastro", recoveryHop+1, maxAuthRecoveryHops))
+		}
+		runRegister(ctx, cfg, RegisterPlan{}, recoveryHop+1)
 	}
 }
 
@@ -270,12 +297,7 @@ func runLoginAfterSuccess(ctx context.Context, cfg GuestSessionConfig, flow *aut
 	verifyCtx, cancel := context.WithTimeout(ctx, 8*time.Minute)
 	defer cancel()
 	if err := flow.ContinueFromRedirect(verifyCtx, redirect); err != nil {
-		if cfg.Log != nil {
-			cfg.Log.Fail("loginGates", err.Error())
-		}
-		if cfg.Coll != nil {
-			cfg.Coll.Record(0, 0, true)
-		}
+		handleVerifyError(GuestSessionConfig{AgentID: cfg.AgentID, Log: cfg.Log, LoadLogs: cfg.LoadLogs, Coll: cfg.Coll}, err)
 		return
 	}
 	if config.LoginAfterSuccess() != "me" {
@@ -285,8 +307,8 @@ func runLoginAfterSuccess(ctx context.Context, cfg GuestSessionConfig, flow *aut
 	cfg.Checker.Assert(expect.Step{Label: "getAuthMe", StatusCode: 200}, res, err)
 }
 
-func recordGuest(chk *expect.Checker, step expect.Step, res client.Result, err error) {
-	chk.Assert(step, res, err)
+func recordGuest(chk *expect.Checker, step expect.Step, res client.Result, err error) bool {
+	return chk.Assert(step, res, err)
 }
 
 func intentSummary(intent GuestIntent, id agent.Identity, reg *registry.Registry) string {
@@ -307,6 +329,28 @@ func intentSummary(intent GuestIntent, id agent.Identity, reg *registry.Registry
 	default:
 		return "plano: guest"
 	}
+}
+
+func endSingleSession(log *agentlog.Agent, loadLogs *agentlog.Registry) {
+	if log == nil {
+		return
+	}
+	st := log.Snapshot()
+	if st.LastFatal != "" {
+		log.SessionEnd("encerrado com erro: " + st.LastFatal)
+		return
+	}
+	if loadLogs != nil {
+		if reason := loadLogs.AbortReason(); reason != "" {
+			if loadLogs.AbortOriginAgent() == log.ID {
+				log.SessionEnd("fail-fast disparado por este agente")
+			} else {
+				log.Interrupted(reason)
+			}
+			return
+		}
+	}
+	log.SessionEnd("perfil single-session: jornada concluída, encerrando agente")
 }
 
 func RunGuestLoop(ctx context.Context, agentID int, baseURL string, timeout time.Duration, identity agent.IdentityConfig, authCfg auth.Config, reg *registry.Registry, rng *rand.Rand, coll *metrics.Collector, logs *agentlog.Registry) {
@@ -331,6 +375,7 @@ func RunGuestLoop(ctx context.Context, agentID int, baseURL string, timeout time
 		RunGuestSession(ctx, GuestSessionConfig{
 			AgentID:  agentID,
 			Log:      log,
+			LoadLogs: logs,
 			Client:   c,
 			Checker:  &expect.Checker{Log: log, Coll: coll},
 			Identity: identity,
@@ -341,9 +386,7 @@ func RunGuestLoop(ctx context.Context, agentID int, baseURL string, timeout time
 		})
 
 		if config.BehaviorSingleSession() {
-			if log != nil {
-				log.SessionEnd("perfil single-session: jornada concluída, encerrando agente")
-			}
+			endSingleSession(log, logs)
 			return
 		}
 

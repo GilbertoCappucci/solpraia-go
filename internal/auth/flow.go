@@ -280,6 +280,9 @@ func (f *Flow) verifyEmail(ctx context.Context) (string, error) {
 }
 
 func (f *Flow) verifyPhone(ctx context.Context) (string, error) {
+	// SMS is often queued right after email verify (before resend); offset must include that window.
+	offset := otp.FileOffset(f.Config.OTPLogPath)
+
 	if f.HumanPause != nil && !f.HumanPause(ctx, false, "abrindo verificação de telefone") {
 		return "", ctx.Err()
 	}
@@ -289,7 +292,6 @@ func (f *Flow) verifyPhone(ctx context.Context) (string, error) {
 	if f.HumanPause != nil && !f.HumanPause(ctx, false, "solicitando código por SMS") {
 		return "", ctx.Err()
 	}
-	offset := otp.FileOffset(f.Config.OTPLogPath)
 	_, _ = f.Client.PostJSON("/api/v1/auth/phone-verification/resend", map[string]any{})
 
 	if f.HumanPause != nil && !f.HumanPause(ctx, false, "lendo a mensagem SMS") {
@@ -321,6 +323,8 @@ func (f *Flow) verifyPhone(ctx context.Context) (string, error) {
 }
 
 func (f *Flow) completeLoginPhoneOTP(ctx context.Context) (string, error) {
+	offset := otp.FileOffset(f.Config.OTPLogPath)
+
 	if f.HumanPause != nil && !f.HumanPause(ctx, false, "abrindo desafio SMS do login") {
 		return "", ctx.Err()
 	}
@@ -330,7 +334,6 @@ func (f *Flow) completeLoginPhoneOTP(ctx context.Context) (string, error) {
 	if f.HumanPause != nil && !f.HumanPause(ctx, false, "solicitando código SMS") {
 		return "", ctx.Err()
 	}
-	offset := otp.FileOffset(f.Config.OTPLogPath)
 	_, _ = f.Client.PostJSON("/api/v1/auth/login-phone-otp-challenge/resend", map[string]any{})
 
 	if f.HumanPause != nil && !f.HumanPause(ctx, false, "lendo a mensagem SMS") {

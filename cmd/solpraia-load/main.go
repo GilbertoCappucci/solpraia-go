@@ -93,7 +93,9 @@ func main() {
 
 	coll := metrics.NewCollector()
 	logs := agentlog.NewRegistry(*vus)
-	logs.SetAbortController(abort.Abort)
+	logs.SetAbortController(func(_ int, reason string) {
+		abort.Abort(reason)
+	})
 	runLogPath := config.RunLogPath()
 	if err := logs.SetRunLog(runLogPath); err != nil {
 		fmt.Fprintf(os.Stderr, "run log %s: %v\n", runLogPath, err)
@@ -145,9 +147,20 @@ func main() {
 	logs.PrintPerAgentSummary(os.Stdout)
 	logs.WriteFinalReport(metricsBlock)
 
-	if summary.Errors > 0 || totals.Alerts > 0 {
-		fmt.Fprintf(os.Stderr, "encerrado com errors=%d alerts=%d (ver %s)\n",
-			summary.Errors, totals.Alerts, runLogPath)
+	if reason := logs.AbortReason(); reason != "" {
+		fmt.Fprintf(os.Stderr,
+			"encerrado por fail-fast — agente %d: %s\n(transcript completo: %s)\n",
+			logs.AbortOriginAgent(), reason, runLogPath,
+		)
 		os.Exit(1)
+	}
+	if totals.Errors > 0 {
+		fmt.Fprintf(os.Stderr, "encerrado com falhas fatais (agent errors=%d, métrica requests com falha=%d; ver %s)\n",
+			totals.Errors, summary.Errors, runLogPath)
+		os.Exit(1)
+	}
+	if totals.Alerts > 0 {
+		fmt.Fprintf(os.Stderr, "avisos: alerts=%d (contrato HTTP fora do plano, agentes tentaram recuperar; ver %s)\n",
+			totals.Alerts, runLogPath)
 	}
 }

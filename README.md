@@ -17,7 +17,7 @@ O **solpraia-rust** segue política **API-first**: toda regra de negócio passa 
 
 Go é adequado aqui por **goroutines leves**, controle fino de taxa (RPS), timeouts e métricas exportáveis (Prometheus, JSON, stdout).
 
-**Fail-fast:** o primeiro `ALERT` / `FALHA` de qualquer agente (contrato HTTP ou fluxo/API) cancela o contexto compartilhado e **para todos os VUs**.
+**Fail-fast:** o primeiro **`FALHA`** (rede indisponível, OTP/verificação, bootstrap, cenário quebrado) cancela o contexto e **para todos os VUs**. **`ALERT`** = resposta HTTP diferente do status planejado — o agente **replaneja** (ex. cadastro `422` já existe → login; login inesperado → cadastro), **sem** derrubar os outros. Ver [docs/behavior-model.md](docs/behavior-model.md#erro-fatal-vs-alert).
 
 ## O que o simulador **é** e **não é**
 

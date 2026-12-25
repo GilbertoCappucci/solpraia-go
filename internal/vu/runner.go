@@ -73,7 +73,9 @@ func Run(ctx context.Context, cfg RunConfig) error {
 		abort = runcontrol.New(ctx)
 	}
 	if cfg.Logs != nil {
-		cfg.Logs.SetAbortController(abort.Abort)
+		cfg.Logs.SetAbortController(func(_ int, reason string) {
+			abort.Abort(reason)
+		})
 	}
 	workerCtx := abort.Context()
 

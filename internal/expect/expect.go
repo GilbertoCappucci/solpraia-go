@@ -42,20 +42,16 @@ func (c *Checker) Assert(step Step, res client.Result, err error) bool {
 		return true
 	}
 
-	detail := ""
-	got := res.StatusCode
 	if err != nil {
-		detail = err.Error()
-		got = 0
-	} else {
-		detail = truncate(string(res.Body), 120)
+		if c.Log != nil {
+			c.Log.Fail(step.Label, err.Error())
+		}
+		return false
 	}
 
+	detail := truncate(string(res.Body), 120)
 	if c.Log != nil {
-		c.Log.Alert(step.Label, step.StatusCode, got, detail)
-	} else if failed {
-		// fallback without agent logger
-		_ = detail
+		c.Log.Alert(step.Label, step.StatusCode, res.StatusCode, detail)
 	}
 
 	return false

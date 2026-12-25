@@ -52,10 +52,22 @@ Isso atende ao que você descreveu: **guest** na raiz, pausa, depois talvez regi
 Antes de cada request, o plano já fixa o **HTTP status esperado** (ex.: login com senha errada → `422`). Após a chamada, `internal/expect` compara:
 
 ```text
-ALERT agent=1 step=loginWithPassword expected_status=422 got_status=200 detail=…
+ALERT loginWithPassword esperado=200 obtido=422 …
 ```
 
-Mismatch conta como **erro** nas métricas (`errors` no relatório final, exit 1). Isso transforma o simulador em **teste de contrato sob carga**, não só gerador de tráfego.
+### Erro fatal vs ALERT {#erro-fatal-vs-alert}
+
+| | **ALERT** | **FALHA** (`Fail`) |
+| --- | --- | --- |
+| **O quê** | A API respondeu, mas o **status HTTP ≠ o que o plano do passo esperava** (ex.: registry achava que login ia dar `200`, veio `422`). | **Infra ou fluxo quebrado**: erro de **transporte** (`PostJSON` falhou), OTP/verificação sem log, bootstrap esgotou tentativas, cenário HTTP fixo falhou, etc. |
+| **Outros VUs** | Continuam | **Fail-fast** — contexto cancelado para todos |
+| **Agente** | **Replaneja**: rotas já codificadas — `422` cadastro (conta existe) → login; login fora do plano → novo cadastro (até `maxAuthRecoveryHops`). | Encerra o passo com `FALHA …` |
+| **Métricas** | Request conta como falha no collector; contador **`alerts`** no agente | **`errors`** no agente + abort |
+| **Exit do binário** | `0` (stderr lista `alerts` como aviso) | `1` se houve `FALHA` ou fail-fast |
+
+**Intenção:** ALERT é “o servidor divergiu do roteiro que **este** agente sorteou”, não necessariamente bug de produção — por isso o simulador tenta **saídas alternativas** antes de desistir só daquele VU. FALHA é “não dá para continuar nem localmente” (rede, timeout OTP, API inacessível).
+
+Mismatch de status ainda aparece nas métricas HTTP agregadas (`errors` do collector = requests com `failed=true`); o **exit 1** do processo segue o contador **`errors` dos agentes** (só `Fail`).
 
 ---
 

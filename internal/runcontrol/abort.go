@@ -12,6 +12,18 @@ type Controller struct {
 	ctx    context.Context
 	cancel context.CancelFunc
 	once   sync.Once
+	mu     sync.Mutex
+	reason string
+}
+
+// Reason returns the first abort message, if Abort was called.
+func (c *Controller) Reason() string {
+	if c == nil {
+		return ""
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.reason
 }
 
 // New derives a child context from parent; call Abort to cancel all workers.
@@ -31,6 +43,9 @@ func (c *Controller) Abort(reason string) {
 		return
 	}
 	c.once.Do(func() {
+		c.mu.Lock()
+		c.reason = reason
+		c.mu.Unlock()
 		fmt.Fprintf(os.Stderr, "solpraia-load: parando todos os agentes — %s\n", reason)
 		c.cancel()
 	})

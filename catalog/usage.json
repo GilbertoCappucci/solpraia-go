@@ -7,16 +7,16 @@
     "issueAuthToken": {
       "expect_status": 200,
       "body": {
-        "email": "${PLATFORM_OPERATOR_EMAIL}",
-        "password": "${PLATFORM_OPERATOR_PASSWORD}",
+        "email": "${EMAIL}",
+        "password": "${PASSWORD}",
         "device_name": "solpraia-go"
       }
     },
     "loginWithPassword": {
       "expect_status": 200,
       "body": {
-        "email": "${PLATFORM_OPERATOR_EMAIL}",
-        "password": "${PLATFORM_OPERATOR_PASSWORD}",
+        "email": "${EMAIL}",
+        "password": "${PASSWORD}",
         "remember": false
       }
     },
@@ -29,31 +29,31 @@
         "password": "Str0ngPass!",
         "password_confirmation": "Str0ngPass!"
       },
-      "note": "E-mail único; ajuste ou remova antes de repetir o teste."
+      "note": "E-mail único; ajuste body ou use -var no futuro."
     },
     "beginPasswordResetFromLink": {
       "expect_status": 200,
       "path": {
-        "token": "cole-token-do-email"
+        "token": "${token}"
       },
       "query": {
-        "email": "${PLATFORM_OPERATOR_EMAIL}"
+        "email": "${EMAIL}"
       },
-      "note": "Preencha path.token com token real do fluxo de reset."
+      "note": "Passe -var token=… e -email."
     },
     "confirmPlanPayment": {
       "expect_status": 200,
       "path": {
-        "plan_payment_id": "1"
+        "plan_payment_id": "${plan_payment_id}"
       },
-      "note": "Requer sessão/Bearer de admin com cobrança pendente."
+      "note": "Requer -bearer e -var plan_payment_id=…"
     },
     "deletePasskey": {
       "expect_status": 204,
       "path": {
-        "passkey_id": "1"
+        "passkey_id": "${passkey_id}"
       },
-      "note": "Ajuste passkey_id; 204 = sucesso sem corpo."
+      "note": "Requer -bearer e -var passkey_id=…; 204 = sucesso sem corpo."
     }
   }
 }

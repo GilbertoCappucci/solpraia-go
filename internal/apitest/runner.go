@@ -19,6 +19,7 @@ import (
 type Config struct {
 	BaseURL     string
 	BearerToken string
+	Substitutor envsubst.Substitutor
 	Timeout     time.Duration
 	Verbose     bool
 }
@@ -46,9 +47,10 @@ func RunOne(cfg Config, op catalog.Operation, usage catalog.UsageOperation) (*Re
 		}, nil
 	}
 
-	pathParams := envsubst.MapStrings(usage.Path)
-	query := envsubst.MapStrings(usage.Query)
-	headers := envsubst.MapStrings(usage.Headers)
+	sub := cfg.Substitutor
+	pathParams := sub.MapStrings(usage.Path)
+	query := sub.MapStrings(usage.Query)
+	headers := sub.MapStrings(usage.Headers)
 
 	path, err := applyPathParams(op.Path, pathParams)
 	if err != nil {
@@ -63,16 +65,16 @@ func RunOne(cfg Config, op catalog.Operation, usage catalog.UsageOperation) (*Re
 
 	var body io.Reader
 	if len(usage.Body) > 0 {
-		resolved, err := envsubst.JSON(usage.Body)
+		resolved, err := sub.JSON(usage.Body)
 		if err != nil {
 			return nil, fmt.Errorf("body JSON: %w", err)
 		}
-		if err := checkBodyPlaceholders(string(usage.Body), resolved); err != nil {
+		if err := checkBodyPlaceholders(&sub, string(usage.Body), resolved); err != nil {
 			return nil, err
 		}
 		body = bytes.NewReader(resolved)
-	} else if needsBodyByMethod(op.Method) {
-		return nil, fmt.Errorf("operação %s exige corpo JSON — adicione em catalog/usage.json", op.OperationID)
+	} else if op.RequiresJSONBody() {
+		return nil, fmt.Errorf("operação %s exige corpo JSON — use -body '{…}' ou @arquivo, ou catalog/usage.json", op.OperationID)
 	}
 
 	req, err := http.NewRequest(op.Method, fullURL, body)
@@ -91,11 +93,11 @@ func RunOne(cfg Config, op catalog.Operation, usage catalog.UsageOperation) (*Re
 	if bearer == "" {
 		bearer = cfg.BearerToken
 	}
-	bearer = envsubst.String(bearer)
+	bearer = sub.String(bearer)
 	if bearer != "" {
 		req.Header.Set("Authorization", "Bearer "+bearer)
 	} else if op.NeedsBearer() {
-		return nil, fmt.Errorf("operação %s requer autenticação — defina SOLPRAIA_BEARER_TOKEN, usage.bearer_token ou rode antes issueAuthToken", op.OperationID)
+		return nil, fmt.Errorf("operação %s requer autenticação — use -bearer ou SOLPRAIA_BEARER_TOKEN", op.OperationID)
 	}
 
 	client := &http.Client{Timeout: cfg.Timeout}
@@ -143,8 +145,8 @@ func applyPathParams(tmpl string, params map[string]string) (string, error) {
 		if !strings.Contains(out, placeholder) {
 			return "", fmt.Errorf("placeholder %s não existe em %s", placeholder, tmpl)
 		}
-		if strings.TrimSpace(val) == "" || strings.Contains(val, "cole-") {
-			return "", fmt.Errorf("usage.path.%s vazio ou placeholder — preencha em catalog/usage.json", key)
+		if strings.TrimSpace(val) == "" {
+			return "", fmt.Errorf("usage.path.%s vazio — use -var %s=… ou ajuste catalog/usage.json", key, key)
 		}
 		out = strings.ReplaceAll(out, placeholder, url.PathEscape(val))
 	}
@@ -162,21 +164,12 @@ func buildURL(base string, query map[string]string) (string, error) {
 	q := u.Query()
 	for k, v := range query {
 		if strings.TrimSpace(v) == "" {
-			return "", fmt.Errorf("usage.query.%s vazio", k)
+			return "", fmt.Errorf("usage.query.%s vazio — use -email ou -var %s=…", k, strings.ToUpper(k))
 		}
 		q.Set(k, v)
 	}
 	u.RawQuery = q.Encode()
 	return u.String(), nil
-}
-
-func needsBodyByMethod(method string) bool {
-	switch strings.ToUpper(method) {
-	case "POST", "PUT", "PATCH":
-		return true
-	default:
-		return false
-	}
 }
 
 func defaultExpectStatus(method string) int {
@@ -186,16 +179,16 @@ func defaultExpectStatus(method string) int {
 	return 200
 }
 
-func checkBodyPlaceholders(template string, resolved json.RawMessage) error {
-	missing := envsubst.MissingEnvVars(template)
+func checkBodyPlaceholders(sub *envsubst.Substitutor, template string, resolved json.RawMessage) error {
+	missing := sub.MissingVars(template)
 	if len(missing) > 0 {
-		return fmt.Errorf("variáveis de ambiente ausentes no body: %s", strings.Join(missing, ", "))
+		return fmt.Errorf("parâmetros ausentes no body (${…}): %s — use -email/-password ou -var NOME=valor", strings.Join(missing, ", "))
 	}
 	var probe map[string]any
 	if err := json.Unmarshal(resolved, &probe); err == nil {
 		for k, v := range probe {
 			if s, ok := v.(string); ok && strings.TrimSpace(s) == "" {
-				return fmt.Errorf("campo body.%s vazio após substituição — ajuste catalog/usage.json ou .env", k)
+				return fmt.Errorf("campo body.%s vazio — passe -var ou flags de login no comando", k)
 			}
 		}
 	}

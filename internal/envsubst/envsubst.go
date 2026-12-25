@@ -9,16 +9,30 @@ import (
 
 var varRE = regexp.MustCompile(`\$\{([A-Za-z_][A-Za-z0-9_]*)\}`)
 
-// String substitui ${VAR} pelo valor de ambiente (vazio se ausente).
-func String(s string) string {
-	return varRE.ReplaceAllStringFunc(s, func(m string) string {
+// Substitutor resolve ${VAR} a partir de Vars (CLI) e depois do ambiente.
+type Substitutor struct {
+	Vars map[string]string
+}
+
+func (s *Substitutor) resolve(name string) string {
+	if s != nil && s.Vars != nil {
+		if v, ok := s.Vars[name]; ok && v != "" {
+			return v
+		}
+	}
+	return os.Getenv(name)
+}
+
+// String substitui ${VAR} pelo valor resolvido.
+func (s *Substitutor) String(str string) string {
+	return varRE.ReplaceAllStringFunc(str, func(m string) string {
 		name := varRE.FindStringSubmatch(m)[1]
-		return os.Getenv(name)
+		return s.resolve(name)
 	})
 }
 
 // JSON percorre strings em um documento JSON e aplica String.
-func JSON(raw json.RawMessage) (json.RawMessage, error) {
+func (s *Substitutor) JSON(raw json.RawMessage) (json.RawMessage, error) {
 	if len(raw) == 0 {
 		return nil, nil
 	}
@@ -26,7 +40,7 @@ func JSON(raw json.RawMessage) (json.RawMessage, error) {
 	if err := json.Unmarshal(raw, &v); err != nil {
 		return nil, err
 	}
-	walk(&v)
+	s.walk(&v)
 	out, err := json.Marshal(v)
 	if err != nil {
 		return nil, err
@@ -34,41 +48,41 @@ func JSON(raw json.RawMessage) (json.RawMessage, error) {
 	return out, nil
 }
 
-func walk(v *any) {
+func (s *Substitutor) walk(v *any) {
 	switch x := (*v).(type) {
 	case map[string]any:
 		for k, val := range x {
-			walk(&val)
+			s.walk(&val)
 			x[k] = val
 		}
 	case []any:
 		for i, val := range x {
-			walk(&val)
+			s.walk(&val)
 			x[i] = val
 		}
 	case string:
-		*v = String(x)
+		*v = s.String(x)
 	}
 }
 
 // MapStrings aplica String em cada valor.
-func MapStrings(m map[string]string) map[string]string {
+func (s *Substitutor) MapStrings(m map[string]string) map[string]string {
 	if m == nil {
 		return nil
 	}
 	out := make(map[string]string, len(m))
 	for k, v := range m {
-		out[k] = String(v)
+		out[k] = s.String(v)
 	}
 	return out
 }
 
-// MissingEnvVars retorna nomes de variáveis referenciadas em s que estão vazias.
-func MissingEnvVars(s string) []string {
+// MissingVars retorna nomes referenciados em s que ficaram vazios após resolução.
+func (s *Substitutor) MissingVars(template string) []string {
 	var missing []string
-	for _, m := range varRE.FindAllStringSubmatch(s, -1) {
+	for _, m := range varRE.FindAllStringSubmatch(template, -1) {
 		name := m[1]
-		if os.Getenv(name) == "" {
+		if strings.TrimSpace(s.resolve(name)) == "" {
 			missing = append(missing, name)
 		}
 	}
@@ -86,14 +100,4 @@ func unique(ss []string) []string {
 		out = append(out, s)
 	}
 	return out
-}
-
-// RawContainsEmptyAfterSubst retorna true se algum campo string ficaria vazio após substituição.
-func RawContainsEmptyAfterSubst(raw json.RawMessage) bool {
-	s := string(raw)
-	if !strings.Contains(s, "${") {
-		return false
-	}
-	sub := String(s)
-	return strings.Contains(sub, `""`) || strings.Contains(sub, ": null")
 }

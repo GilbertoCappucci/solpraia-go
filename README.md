@@ -22,7 +22,7 @@ Não edite `catalog.md` à mão neste repo.
 ## Catálogo de uso (este repo)
 
 Parâmetros, corpos e status esperados ficam em **`catalog/usage.json`**.  
-Valores podem usar `${NOME_VAR}` (lidos de `.env` ou do ambiente).
+Placeholders `${EMAIL}`, `${PASSWORD}`, `${token}`, etc. são preenchidos **no comando** (não há usuário fixo no repo).
 
 Grupos para `test-group` / `test-all`: **`catalog/groups.json`**.
 
@@ -30,24 +30,49 @@ Grupos para `test-group` / `test-all`: **`catalog/groups.json`**.
 
 ```bash
 cp .env.example .env
-# SOLPRAIA_BASE_URL, PLATFORM_OPERATOR_EMAIL/PASSWORD, SOLPRAIA_BEARER_TOKEN opcional
+# só SOLPRAIA_BASE_URL e opcionalmente SOLPRAIA_BEARER_TOKEN
 ```
 
 ## Testar uma API (individual)
 
 ```bash
 go run ./cmd/solpraia api test getApiVersion
-go run ./cmd/solpraia api test issueAuthToken -verbose
+go run ./cmd/solpraia api test issueAuthToken \
+  -email seu@email.com -password 'suasenha' -verbose
+go run ./cmd/solpraia api test confirmPlanPayment \
+  -email seu@email.com -password 'suasenha' \
+  -var plan_payment_id=1
+  # Bearer: copie access_token da resposta de issueAuthToken:
+  #   -bearer '…'   ou SOLPRAIA_BEARER_TOKEN no .env
 
-# listar operationIds e se já há entrada em usage.json
+# listar APIs com exemplos de path/query/body (catalog/usage.json)
 go run ./cmd/solpraia api list
 ```
 
 Saída `OK` / `FALHA` com HTTP esperado vs obtido. Exit code `1` em falha.
 
-### Autenticação
+### Flags do `api test`
 
-Operações que exigem Bearer/sessão precisam de `SOLPRAIA_BEARER_TOKEN` ou `bearer_token` no bloco da operação em `usage.json`. Obtenha o token com `issueAuthToken` e exporte no `.env`.
+| Flag | Uso |
+| --- | --- |
+| `-email` / `-password` | Preenchem `${EMAIL}` e `${PASSWORD}` no body/query |
+| `-bearer` | Header `Authorization` (alternativa a `SOLPRAIA_BEARER_TOKEN`) |
+| `-var chave=valor` | Qualquer `${chave}` no `usage.json` (repetível) |
+| `-body` | Corpo JSON inline ou `@payload.json` (substitui o body do `usage.json`; ainda expande `${…}`) |
+| `-request` | JSON com `path`, `query`, `body`, `expect_status`, `headers` (mescla no `usage.json`) |
+| `-base-url` | Sobrescreve `SOLPRAIA_BASE_URL` |
+
+Exemplo só com JSON no comando:
+
+```bash
+go run ./cmd/solpraia api test issueAuthToken -body '{
+  "email": "platform@solpraia.com.br",
+  "password": "45rtfgvb",
+  "device_name": "solpraia-go"
+}'
+
+go run ./cmd/solpraia api test issueAuthToken -body @./my-token-request.json
+```
 
 ### Próximos modos
 

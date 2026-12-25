@@ -8,7 +8,10 @@ import (
 	"strings"
 )
 
-var indexRowRE = regexp.MustCompile(`^\|\s*` + "`" + `([^` + "`" + `]+)` + "`" + `\s*\|\s*(\w+)\s*\|\s*` + "`" + `([^` + "`" + `]+)` + "`" + `\s*\|`)
+var (
+	indexRowRE  = regexp.MustCompile(`^\|\s*` + "`" + `([^` + "`" + `]+)` + "`" + `\s*\|\s*(\w+)\s*\|\s*` + "`" + `([^` + "`" + `]+)` + "`" + `\s*\|`)
+	sectionRE   = regexp.MustCompile(`^###\s+` + "`" + `([^` + "`" + `]+)` + "`" + `\s+—`)
+)
 
 // Operation descreve uma linha do índice em docs/api/catalog.md (gerado pelo solpraia-rust).
 type Operation struct {
@@ -16,6 +19,8 @@ type Operation struct {
 	Method      string
 	Path        string
 	AuthSummary string
+	// RequestBodyKind: "" (desconhecido), "none" (sem corpo), "json" (corpo JSON documentado).
+	RequestBodyKind string
 }
 
 // LoadContract lê o índice de operationId → método + path a partir do catalog.md.
@@ -67,7 +72,54 @@ func LoadContract(catalogPath string) (map[string]Operation, error) {
 	if len(ops) == 0 {
 		return nil, fmt.Errorf("nenhuma operação encontrada em %s (sincronize docs/api/catalog.md do solpraia-rust)", catalogPath)
 	}
+
+	raw, err := os.ReadFile(catalogPath)
+	if err != nil {
+		return nil, fmt.Errorf("ler catálogo (corpo): %w", err)
+	}
+	enrichRequestBodyKinds(ops, string(raw))
+
 	return ops, nil
+}
+
+func enrichRequestBodyKinds(ops map[string]Operation, content string) {
+	var current string
+	for _, line := range strings.Split(content, "\n") {
+		if m := sectionRE.FindStringSubmatch(line); m != nil {
+			current = strings.TrimSpace(m[1])
+			continue
+		}
+		if current == "" {
+			continue
+		}
+		if _, ok := ops[current]; !ok {
+			continue
+		}
+		trimmed := strings.TrimSpace(line)
+		if strings.Contains(trimmed, "**Request:** sem corpo JSON") {
+			op := ops[current]
+			op.RequestBodyKind = "none"
+			ops[current] = op
+		}
+		if strings.HasPrefix(trimmed, "**Request (JSON)**") {
+			op := ops[current]
+			op.RequestBodyKind = "json"
+			ops[current] = op
+		}
+	}
+}
+
+// RequiresJSONBody indica se o cliente deve enviar corpo JSON (catálogo + método).
+func (o Operation) RequiresJSONBody() bool {
+	switch o.Method {
+	case "POST", "PUT", "PATCH":
+	default:
+		return false
+	}
+	if o.RequestBodyKind == "none" {
+		return false
+	}
+	return true
 }
 
 // NeedsBearer indica se o índice sugere autenticação Bearer/sessão.

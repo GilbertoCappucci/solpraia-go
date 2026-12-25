@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"flag"
 	"fmt"
 	"os"
@@ -12,6 +13,7 @@ import (
 	"github.com/GilbertoCappucci/solpraia-go/internal/apitest"
 	"github.com/GilbertoCappucci/solpraia-go/internal/catalog"
 	"github.com/GilbertoCappucci/solpraia-go/internal/config"
+	"github.com/GilbertoCappucci/solpraia-go/internal/envsubst"
 )
 
 func main() {
@@ -67,7 +69,22 @@ Uso:
 func apiUsage() {
 	fmt.Fprintf(os.Stderr, `Uso da API:
   solpraia api list [-catalog path] [-usage path]
-  solpraia api test <operationId> [-catalog path] [-usage path] [-base-url url] [-verbose]
+      (colunas path/query/body = exemplos de catalog/usage.json ou placeholders do path)
+  solpraia api test <operationId> [flags]
+
+Flags (test):
+  -base-url string
+  -email string       → ${EMAIL} no usage.json
+  -password string   → ${PASSWORD}
+  -bearer string      → Authorization (sobrescreve SOLPRAIA_BEARER_TOKEN)
+  -var chave=valor    → ${chave} (repetível: token, plan_payment_id, …)
+  -body JSON|@file   → corpo da requisição (substitui usage.json)
+  -request JSON|@file → path, query, body, expect_status (mescla/sobrescreve usage)
+  -catalog -usage -verbose
+
+O operationId pode vir antes ou depois das flags:
+  api test issueAuthToken -email a@b.com -password secret
+  api test -email a@b.com -password secret issueAuthToken
 
 Arquivos padrão:
   docs/api/catalog.md   (sincronizado do solpraia-rust)
@@ -132,14 +149,25 @@ func cmdAPIList(args []string) {
 	}
 	sort.Strings(ids)
 
-	fmt.Printf("operationId\tmétodo\tuso.json\n")
+	const header = "operationId\tmétodo\tpath\tpath_exemplo\tquery_exemplo\tbody_exemplo\tusage.json"
+	fmt.Println(header)
 	for _, id := range ids {
 		op := contract[id]
+		usage, hasUsage := usageCat.Get(id)
+		row := catalog.BuildListRow(op, usage, hasUsage)
 		mark := "—"
-		if _, ok := usageCat.Operations[id]; ok {
+		if row.HasUsage {
 			mark = "sim"
 		}
-		fmt.Printf("%s\t%s\t%s\n", id, op.Method, mark)
+		fmt.Printf("%s\t%s\t%s\t%s\t%s\t%s\t%s\n",
+			row.OperationID,
+			row.Method,
+			row.Path,
+			row.PathExample,
+			row.QueryExample,
+			row.BodyExample,
+			mark,
+		)
 	}
 }
 
@@ -148,15 +176,25 @@ func cmdAPITest(args []string) {
 	catalogPath := fs.String("catalog", "", "")
 	usagePath := fs.String("usage", "", "")
 	baseURL := fs.String("base-url", config.BaseURL(), "")
+	email := fs.String("email", "", "e-mail de login (${EMAIL})")
+	password := fs.String("password", "", "senha (${PASSWORD})")
+	bearer := fs.String("bearer", "", "token Bearer")
+	var extra cliVars
+	fs.Var(&extra, "var", "parâmetro ${nome}=valor (repetível)")
+	bodyInput := fs.String("body", "", `corpo JSON inline ou @arquivo (ainda aplica ${VAR} e -var)`)
+	requestInput := fs.String("request", "", `objeto JSON inline ou @arquivo: path, query, body, expect_status, headers`)
 	verbose := fs.Bool("verbose", false, "")
-	_ = fs.Parse(args)
-
-	if fs.NArg() != 1 {
+	operationID, flagArgs := parseTestArgs(args)
+	if operationID == "" {
 		fmt.Fprintln(os.Stderr, "informe exatamente um operationId")
 		apiUsage()
 		os.Exit(2)
 	}
-	operationID := fs.Arg(0)
+	_ = fs.Parse(flagArgs)
+	if fs.NArg() > 0 {
+		fmt.Fprintln(os.Stderr, "argumentos sobrando após flags — use: api test <operationId> [flags]")
+		os.Exit(2)
+	}
 
 	defCat, defUsage, _ := defaultPaths()
 	if *catalogPath == "" {
@@ -184,9 +222,34 @@ func cmdAPITest(args []string) {
 		usage = catalog.UsageOperation{}
 	}
 
+	if strings.TrimSpace(*requestInput) != "" {
+		raw, err := loadJSONInput(*requestInput)
+		if err != nil {
+			exitErr(err)
+		}
+		var overlay catalog.UsageOperation
+		if err := json.Unmarshal(raw, &overlay); err != nil {
+			exitErr(fmt.Errorf("-request: %w", err))
+		}
+		usage = mergeUsage(usage, overlay)
+	}
+	if strings.TrimSpace(*bodyInput) != "" {
+		raw, err := loadJSONInput(*bodyInput)
+		if err != nil {
+			exitErr(err)
+		}
+		usage.Body = raw
+	}
+
+	token := config.BearerToken()
+	if strings.TrimSpace(*bearer) != "" {
+		token = *bearer
+	}
+
 	cfg := apitest.Config{
 		BaseURL:     strings.TrimRight(*baseURL, "/"),
-		BearerToken: config.BearerToken(),
+		BearerToken: token,
+		Substitutor: envsubst.Substitutor{Vars: buildSubstVars(*email, *password, extra)},
 		Timeout:     30 * time.Second,
 		Verbose:     *verbose,
 	}

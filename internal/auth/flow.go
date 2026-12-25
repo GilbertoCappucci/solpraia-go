@@ -34,6 +34,8 @@ type Flow struct {
 	Metrics        *metrics.Collector
 	ActiveIdentity agent.Identity
 	HumanPause     HumanPause
+	// OTP from registerAccount when the API returns data.debug_code (reveal ligado).
+	registerEmailDebugCode string
 }
 
 type redirectEnvelope struct {
@@ -78,6 +80,9 @@ func (f *Flow) Bootstrap(ctx context.Context, id agent.Identity, reg *registry.R
 			redirect, err = parseRedirect(res.Body)
 			if err != nil {
 				return err
+			}
+			if code, ok := ParseDebugCode(res.Body); ok {
+				f.registerEmailDebugCode = code
 			}
 			reg.Mark(id)
 			return f.finishBootstrap(ctx, id, redirect)
@@ -248,20 +253,30 @@ func (f *Flow) verifyEmail(ctx context.Context) (string, error) {
 	if f.HumanPause != nil && !f.HumanPause(ctx, false, "solicitando código por e-mail") {
 		return "", ctx.Err()
 	}
-	offset := otp.FileOffset(f.Config.OTPLogPath)
-	_, _ = f.Client.PostJSON("/api/v1/auth/email-verification/resend", map[string]any{})
+	code := f.registerEmailDebugCode
+	f.registerEmailDebugCode = ""
 
-	if f.HumanPause != nil && !f.HumanPause(ctx, false, "lendo o e-mail e anotando o código") {
-		return "", ctx.Err()
-	}
-
-	code, err := otp.WaitFromLog(ctx, f.Config.OTPLogPath, otp.WaitOptions{
-		SinceOffset: offset,
-		Email:       f.ActiveIdentity.Email,
-		Kind:        otp.KindEmailMail,
-	}, 0)
-	if err != nil {
-		return "", fmt.Errorf("email OTP: %w", err)
+	if code == "" {
+		offset := otp.FileOffset(f.Config.OTPLogPath)
+		resend, _ := f.Client.PostJSON("/api/v1/auth/email-verification/resend", map[string]any{})
+		f.record(resend, nil)
+		if c, ok := ParseDebugCode(resend.Body); ok {
+			code = c
+		}
+		if code == "" {
+			if f.HumanPause != nil && !f.HumanPause(ctx, false, "lendo o e-mail e anotando o código") {
+				return "", ctx.Err()
+			}
+			var err error
+			code, err = otp.WaitFromLog(ctx, f.Config.OTPLogPath, otp.WaitOptions{
+				SinceOffset: offset,
+				Email:       f.ActiveIdentity.Email,
+				Kind:        otp.KindEmailMail,
+			}, 0)
+			if err != nil {
+				return "", fmt.Errorf("email OTP: %w", err)
+			}
+		}
 	}
 
 	if f.HumanPause != nil && !f.HumanPause(ctx, true, "digitando código de e-mail") {
@@ -276,7 +291,14 @@ func (f *Flow) verifyEmail(ctx context.Context) (string, error) {
 	if res.StatusCode != 200 {
 		return "", fmt.Errorf("verifyEmail status %d: %s", res.StatusCode, truncate(string(res.Body), 200))
 	}
-	return parseRedirect(res.Body)
+	redirect, err := parseRedirect(res.Body)
+	if err != nil {
+		return "", err
+	}
+	if phoneCode, ok := ParseDebugCode(res.Body); ok {
+		f.registerEmailDebugCode = phoneCode // reuse slot for next phone gate (SMS após verify e-mail)
+	}
+	return redirect, nil
 }
 
 func (f *Flow) verifyPhone(ctx context.Context) (string, error) {
@@ -292,19 +314,29 @@ func (f *Flow) verifyPhone(ctx context.Context) (string, error) {
 	if f.HumanPause != nil && !f.HumanPause(ctx, false, "solicitando código por SMS") {
 		return "", ctx.Err()
 	}
-	_, _ = f.Client.PostJSON("/api/v1/auth/phone-verification/resend", map[string]any{})
+	code := f.registerEmailDebugCode
+	f.registerEmailDebugCode = ""
 
-	if f.HumanPause != nil && !f.HumanPause(ctx, false, "lendo a mensagem SMS") {
-		return "", ctx.Err()
+	if code == "" {
+		resend, _ := f.Client.PostJSON("/api/v1/auth/phone-verification/resend", map[string]any{})
+		f.record(resend, nil)
+		if c, ok := ParseDebugCode(resend.Body); ok {
+			code = c
+		}
 	}
-
-	code, err := otp.WaitFromLog(ctx, f.Config.OTPLogPath, otp.WaitOptions{
-		SinceOffset: offset,
-		Phone:       f.ActiveIdentity.Phone,
-		Kind:        otp.KindSMS,
-	}, 0)
-	if err != nil {
-		return "", fmt.Errorf("phone OTP: %w", err)
+	if code == "" {
+		if f.HumanPause != nil && !f.HumanPause(ctx, false, "lendo a mensagem SMS") {
+			return "", ctx.Err()
+		}
+		var err error
+		code, err = otp.WaitFromLog(ctx, f.Config.OTPLogPath, otp.WaitOptions{
+			SinceOffset: offset,
+			Phone:       f.ActiveIdentity.Phone,
+			Kind:        otp.KindSMS,
+		}, 0)
+		if err != nil {
+			return "", fmt.Errorf("phone OTP: %w", err)
+		}
 	}
 
 	if f.HumanPause != nil && !f.HumanPause(ctx, true, "digitando código SMS") {
@@ -334,19 +366,22 @@ func (f *Flow) completeLoginPhoneOTP(ctx context.Context) (string, error) {
 	if f.HumanPause != nil && !f.HumanPause(ctx, false, "solicitando código SMS") {
 		return "", ctx.Err()
 	}
-	_, _ = f.Client.PostJSON("/api/v1/auth/login-phone-otp-challenge/resend", map[string]any{})
-
-	if f.HumanPause != nil && !f.HumanPause(ctx, false, "lendo a mensagem SMS") {
-		return "", ctx.Err()
-	}
-
-	code, err := otp.WaitFromLog(ctx, f.Config.OTPLogPath, otp.WaitOptions{
-		SinceOffset: offset,
-		Phone:       f.ActiveIdentity.Phone,
-		Kind:        otp.KindSMS,
-	}, 0)
-	if err != nil {
-		return "", fmt.Errorf("login phone OTP: %w", err)
+	resend, _ := f.Client.PostJSON("/api/v1/auth/login-phone-otp-challenge/resend", map[string]any{})
+	f.record(resend, nil)
+	code, ok := ParseDebugCode(resend.Body)
+	if !ok {
+		if f.HumanPause != nil && !f.HumanPause(ctx, false, "lendo a mensagem SMS") {
+			return "", ctx.Err()
+		}
+		var err error
+		code, err = otp.WaitFromLog(ctx, f.Config.OTPLogPath, otp.WaitOptions{
+			SinceOffset: offset,
+			Phone:       f.ActiveIdentity.Phone,
+			Kind:        otp.KindSMS,
+		}, 0)
+		if err != nil {
+			return "", fmt.Errorf("login phone OTP: %w", err)
+		}
 	}
 
 	if f.HumanPause != nil && !f.HumanPause(ctx, true, "digitando código SMS") {

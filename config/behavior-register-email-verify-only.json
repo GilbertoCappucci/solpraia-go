@@ -1,0 +1,23 @@
+{
+  "landing": {
+    "think_min": "3s",
+    "think_max": "8s",
+    "edges": {
+      "bounce": 0,
+      "stay": 0,
+      "register": 1,
+      "login": 0
+    }
+  },
+  "timing": {
+    "step_min": "2s",
+    "step_max": "6s",
+    "form_min": "8s",
+    "form_max": "20s",
+    "session_gap_min": "1s",
+    "session_gap_max": "3s"
+  },
+  "stay": { "rounds": 1 },
+  "register": { "collision_first": 0, "verification": "email" },
+  "login": { "wrong_password": 0, "after_success": "stop" }
+}

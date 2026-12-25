@@ -4,6 +4,33 @@ Este documento descreve **o que o solpraia-go deve simular** além de “N gorou
 
 **Estado da implementação:** cenário **`journey_guest`** (landing → bounce/stay/register/login) com **status esperado sorteado no spawn** e linhas **`ALERT`** no stderr quando a API diverge. Carga simples (`smoke`, `auth_*`) continua disponível.
 
+### Isolar um ramo (ex.: só cadastro)
+
+O cenário continua `journey_guest`; o que muda é **`config/behavior.json`** (ou outro arquivo via **`--behavior-config`** / `SOLPRAIA_BEHAVIOR_CONFIG`):
+
+Catálogo completo: **[config/behavior-profiles.md](../config/behavior-profiles.md)**.
+
+| Perfil | Arquivo | Efeito |
+| --- | --- | --- |
+| Só **register** (gates completos) | `config/behavior-register-only.json` | `register=1`, `verification: full` |
+| Só **e-mail** pós-cadastro | `config/behavior-register-email-verify-only.json` | `verification: email` |
+| E-mail + **telefone** | `config/behavior-register-email-phone-verify-only.json` | `verification: phone` |
+| Só API cadastro (`201`) | `config/behavior-register-api-only.json` | `verification: skip` |
+| Só **login** | `config/behavior-login-only.json` | `login=1` |
+
+```bash
+# uma VU, 3 min, só fluxo de cadastro
+./bin/solpraia-load --scenario journey_guest \
+  --behavior-config config/behavior-register-only.json \
+  --vus 1 --duration 3m
+```
+
+Equivalente no `.env`: `SOLPRAIA_BEHAVIOR_CONFIG=config/behavior-register-only.json`. A flag **`--behavior-config`** sobrescreve o env após o carregamento do `.env`.
+
+Ajuste `register.collision_first` (0–1) e `login.wrong_password` no JSON do perfil para testar colisão ou senha errada sem misturar outros ramos. Cenários **`smoke`** / **`auth_*`** são scripts HTTP fixos (outro executor), não a jornada guest.
+
+Com **um único ramo** na landing (só `register`, só `login`, etc.), cada VU executa **uma jornada** e **encerra** — não repete até o fim de `--duration`. O mix padrão (`behavior.json`) continua em loop até o timeout.
+
 ---
 
 ## Entendimento (resumo)

@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"math/rand"
 	"strings"
-	"time"
 
 	"github.com/solpraia/solpraia-go/internal/agent"
 	"github.com/solpraia/solpraia-go/internal/client"
@@ -17,18 +16,24 @@ import (
 
 // Config for onboarding and session maintenance.
 type Config struct {
-	Password             string
-	OTPLogPath           string
-	Identity             agent.IdentityConfig
-	CollisionRate        float64
-	MaxRegisterAttempts  int
+	Password               string
+	OTPLogPath             string
+	Identity               agent.IdentityConfig
+	CollisionRate          float64
+	MaxRegisterAttempts    int
+	RegisterVerification   string // full, email, skip (from behavior JSON)
 }
+
+// HumanPause simulates reading (form=false) or typing in a form (form=true).
+type HumanPause func(ctx context.Context, form bool, label string) bool
 
 // Flow completes register/login and verification for one identity.
 type Flow struct {
-	Client  *client.Client
-	Config  Config
-	Metrics *metrics.Collector
+	Client         *client.Client
+	Config         Config
+	Metrics        *metrics.Collector
+	ActiveIdentity agent.Identity
+	HumanPause     HumanPause
 }
 
 type redirectEnvelope struct {
@@ -100,6 +105,7 @@ func (f *Flow) Bootstrap(ctx context.Context, id agent.Identity, reg *registry.R
 }
 
 func (f *Flow) finishBootstrap(ctx context.Context, id agent.Identity, redirect string) error {
+	f.ActiveIdentity = id
 	return f.ContinueFromRedirect(ctx, redirect)
 }
 
@@ -200,11 +206,17 @@ func (f *Flow) resolveGate(ctx context.Context, redirect string) (string, error)
 			if err != nil {
 				return "", err
 			}
+			if strings.EqualFold(f.Config.RegisterVerification, "email") {
+				return "", nil
+			}
 			redirect = next
 		case redirect == "/phone/verify":
 			next, err := f.verifyPhone(ctx)
 			if err != nil {
 				return "", err
+			}
+			if strings.EqualFold(f.Config.RegisterVerification, "phone") {
+				return "", nil
 			}
 			redirect = next
 		case redirect == "/login/phone-otp":
@@ -227,12 +239,33 @@ func (f *Flow) resolveGate(ctx context.Context, redirect string) (string, error)
 }
 
 func (f *Flow) verifyEmail(ctx context.Context) (string, error) {
-	mark := time.Now()
+	if f.HumanPause != nil && !f.HumanPause(ctx, false, "abrindo verificação de e-mail") {
+		return "", ctx.Err()
+	}
+	shell, shellErr := f.Client.Get("/email/verify")
+	f.record(shell, shellErr)
+
+	if f.HumanPause != nil && !f.HumanPause(ctx, false, "solicitando código por e-mail") {
+		return "", ctx.Err()
+	}
+	offset := otp.FileOffset(f.Config.OTPLogPath)
 	_, _ = f.Client.PostJSON("/api/v1/auth/email-verification/resend", map[string]any{})
 
-	code, err := otp.WaitFromLog(ctx, f.Config.OTPLogPath, mark, 0)
+	if f.HumanPause != nil && !f.HumanPause(ctx, false, "lendo o e-mail e anotando o código") {
+		return "", ctx.Err()
+	}
+
+	code, err := otp.WaitFromLog(ctx, f.Config.OTPLogPath, otp.WaitOptions{
+		SinceOffset: offset,
+		Email:       f.ActiveIdentity.Email,
+		Kind:        otp.KindEmailMail,
+	}, 0)
 	if err != nil {
 		return "", fmt.Errorf("email OTP: %w", err)
+	}
+
+	if f.HumanPause != nil && !f.HumanPause(ctx, true, "digitando código de e-mail") {
+		return "", ctx.Err()
 	}
 
 	res, err := f.Client.PostJSON("/api/v1/auth/email-verification/verify", map[string]string{"code": code})
@@ -247,12 +280,33 @@ func (f *Flow) verifyEmail(ctx context.Context) (string, error) {
 }
 
 func (f *Flow) verifyPhone(ctx context.Context) (string, error) {
-	mark := time.Now()
+	if f.HumanPause != nil && !f.HumanPause(ctx, false, "abrindo verificação de telefone") {
+		return "", ctx.Err()
+	}
+	shell, shellErr := f.Client.Get("/phone/verify")
+	f.record(shell, shellErr)
+
+	if f.HumanPause != nil && !f.HumanPause(ctx, false, "solicitando código por SMS") {
+		return "", ctx.Err()
+	}
+	offset := otp.FileOffset(f.Config.OTPLogPath)
 	_, _ = f.Client.PostJSON("/api/v1/auth/phone-verification/resend", map[string]any{})
 
-	code, err := otp.WaitFromLog(ctx, f.Config.OTPLogPath, mark, 0)
+	if f.HumanPause != nil && !f.HumanPause(ctx, false, "lendo a mensagem SMS") {
+		return "", ctx.Err()
+	}
+
+	code, err := otp.WaitFromLog(ctx, f.Config.OTPLogPath, otp.WaitOptions{
+		SinceOffset: offset,
+		Phone:       f.ActiveIdentity.Phone,
+		Kind:        otp.KindSMS,
+	}, 0)
 	if err != nil {
 		return "", fmt.Errorf("phone OTP: %w", err)
+	}
+
+	if f.HumanPause != nil && !f.HumanPause(ctx, true, "digitando código SMS") {
+		return "", ctx.Err()
 	}
 
 	res, err := f.Client.PostJSON("/api/v1/auth/phone-verification/verify", map[string]string{"code": code})
@@ -267,12 +321,33 @@ func (f *Flow) verifyPhone(ctx context.Context) (string, error) {
 }
 
 func (f *Flow) completeLoginPhoneOTP(ctx context.Context) (string, error) {
-	mark := time.Now()
+	if f.HumanPause != nil && !f.HumanPause(ctx, false, "abrindo desafio SMS do login") {
+		return "", ctx.Err()
+	}
+	shell, shellErr := f.Client.Get("/login/phone-otp")
+	f.record(shell, shellErr)
+
+	if f.HumanPause != nil && !f.HumanPause(ctx, false, "solicitando código SMS") {
+		return "", ctx.Err()
+	}
+	offset := otp.FileOffset(f.Config.OTPLogPath)
 	_, _ = f.Client.PostJSON("/api/v1/auth/login-phone-otp-challenge/resend", map[string]any{})
 
-	code, err := otp.WaitFromLog(ctx, f.Config.OTPLogPath, mark, 0)
+	if f.HumanPause != nil && !f.HumanPause(ctx, false, "lendo a mensagem SMS") {
+		return "", ctx.Err()
+	}
+
+	code, err := otp.WaitFromLog(ctx, f.Config.OTPLogPath, otp.WaitOptions{
+		SinceOffset: offset,
+		Phone:       f.ActiveIdentity.Phone,
+		Kind:        otp.KindSMS,
+	}, 0)
 	if err != nil {
 		return "", fmt.Errorf("login phone OTP: %w", err)
+	}
+
+	if f.HumanPause != nil && !f.HumanPause(ctx, true, "digitando código SMS") {
+		return "", ctx.Err()
 	}
 
 	res, err := f.Client.PostJSON("/api/v1/auth/login-phone-otp-challenge", map[string]string{"code": code})

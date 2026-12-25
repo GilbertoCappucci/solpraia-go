@@ -18,6 +18,6 @@
     "session_gap_max": "30s"
   },
   "stay": { "rounds": 3 },
-  "register": { "collision_first": 0.30 },
-  "login": { "wrong_password": 0.25 }
+  "register": { "collision_first": 0.30, "verification": "full" },
+  "login": { "wrong_password": 0.25, "after_success": "stop" }
 }

@@ -86,9 +86,10 @@ func runRegister(ctx context.Context, cfg GuestSessionConfig, plan RegisterPlan)
 
 	id := agent.NewIdentity(cfg.AgentID, cfg.Identity)
 	flow := &auth.Flow{
-		Client:  cfg.Client,
-		Config:  cfg.Auth,
-		Metrics: nil,
+		Client:         cfg.Client,
+		Config:         cfg.Auth,
+		Metrics:        nil,
+		ActiveIdentity: id,
 	}
 
 	if plan.CollisionFirst && cfg.Registry != nil {
@@ -124,22 +125,7 @@ func runRegister(ctx context.Context, cfg GuestSessionConfig, plan RegisterPlan)
 		if cfg.Registry != nil {
 			cfg.Registry.Mark(id)
 		}
-		if cfg.Auth.OTPLogPath != "" {
-			redirect, redErr := auth.ParseRedirect(post.Body)
-			if redErr == nil {
-				flow.Metrics = cfg.Coll
-				verifyCtx, cancel := context.WithTimeout(ctx, 2*time.Minute)
-				if err := flow.ContinueFromRedirect(verifyCtx, redirect); err != nil {
-					if cfg.Log != nil {
-						cfg.Log.Fail("postRegisterVerify", err.Error())
-					}
-					if cfg.Coll != nil {
-						cfg.Coll.Record(0, 0, true)
-					}
-				}
-				cancel()
-			}
-		}
+		runRegisterVerification(ctx, cfg, flow, post.Body)
 		return
 	}
 
@@ -158,6 +144,59 @@ func runRegister(ctx context.Context, cfg GuestSessionConfig, plan RegisterPlan)
 	}
 
 	recordGuest(cfg.Checker, expect.Step{Label: "registerAccount", StatusCode: 201}, post, postErr)
+}
+
+func runRegisterVerification(ctx context.Context, cfg GuestSessionConfig, flow *auth.Flow, registerBody []byte) {
+	mode := cfg.Auth.RegisterVerification
+	if mode == "" {
+		mode = "full"
+	}
+	if mode == "skip" {
+		return
+	}
+	if cfg.Auth.OTPLogPath == "" {
+		msg := fmt.Sprintf(
+			"cadastro 201 mas verificação %q não executada: defina SOLPRAIA_OTP_LOG_PATH (log do solpraia-rust com OTP)",
+			mode,
+		)
+		if cfg.Log != nil {
+			cfg.Log.Fail("postRegisterVerify", msg)
+		}
+		if cfg.Coll != nil {
+			cfg.Coll.Record(0, 0, true)
+		}
+		return
+	}
+
+	redirect, err := auth.ParseRedirect(registerBody)
+	if err != nil {
+		if cfg.Log != nil {
+			cfg.Log.Fail("postRegisterVerify", "resposta sem data.redirect: "+err.Error())
+		}
+		if cfg.Coll != nil {
+			cfg.Coll.Record(0, 0, true)
+		}
+		return
+	}
+	if cfg.Log != nil {
+		cfg.Log.Doing(fmt.Sprintf("pós-cadastro: redirect=%q verificação=%s", redirect, mode))
+	}
+	if !pauseStep(ctx, cfg.RNG, cfg.Log, "revisando próximo passo após cadastro") {
+		return
+	}
+
+	flow.Metrics = cfg.Coll
+	flow.HumanPause = guestHumanPause(cfg)
+	verifyCtx, cancel := context.WithTimeout(ctx, 8*time.Minute)
+	defer cancel()
+	if err := flow.ContinueFromRedirect(verifyCtx, redirect); err != nil {
+		if cfg.Log != nil {
+			cfg.Log.Fail("postRegisterVerify", err.Error())
+		}
+		if cfg.Coll != nil {
+			cfg.Coll.Record(0, 0, true)
+		}
+	}
 }
 
 func runLogin(ctx context.Context, cfg GuestSessionConfig, plan LoginPlan) {
@@ -184,9 +223,66 @@ func runLogin(ctx context.Context, cfg GuestSessionConfig, plan LoginPlan) {
 	})
 	recordGuest(cfg.Checker, expect.Step{Label: "loginWithPassword", StatusCode: expectStatus}, post, postErr)
 
-	if expectStatus == 200 && cfg.Registry != nil {
-		cfg.Registry.Mark(id)
+	if post.StatusCode == 200 || post.StatusCode == 201 {
+		if cfg.Registry != nil {
+			cfg.Registry.Mark(id)
+		}
+		flow := &auth.Flow{
+			Client:         cfg.Client,
+			Config:         cfg.Auth,
+			Metrics:        cfg.Coll,
+			ActiveIdentity: id,
+		}
+		runLoginAfterSuccess(ctx, cfg, flow, post.Body)
 	}
+}
+
+func guestHumanPause(cfg GuestSessionConfig) auth.HumanPause {
+	return func(ctx context.Context, form bool, label string) bool {
+		if form {
+			return pauseForm(ctx, cfg.RNG, cfg.Log, label)
+		}
+		return pauseStep(ctx, cfg.RNG, cfg.Log, label)
+	}
+}
+
+func runLoginAfterSuccess(ctx context.Context, cfg GuestSessionConfig, flow *auth.Flow, body []byte) {
+	switch config.LoginAfterSuccess() {
+	case "gates", "me":
+	default:
+		return
+	}
+	if cfg.Auth.OTPLogPath == "" {
+		if cfg.Log != nil {
+			cfg.Log.Fail("loginAfterSuccess", "SOLPRAIA_OTP_LOG_PATH required for after_success gates/me")
+		}
+		return
+	}
+	redirect, err := auth.ParseRedirect(body)
+	if err != nil {
+		if cfg.Log != nil {
+			cfg.Log.Fail("loginAfterSuccess", err.Error())
+		}
+		return
+	}
+	flow.Metrics = cfg.Coll
+	flow.HumanPause = guestHumanPause(cfg)
+	verifyCtx, cancel := context.WithTimeout(ctx, 8*time.Minute)
+	defer cancel()
+	if err := flow.ContinueFromRedirect(verifyCtx, redirect); err != nil {
+		if cfg.Log != nil {
+			cfg.Log.Fail("loginGates", err.Error())
+		}
+		if cfg.Coll != nil {
+			cfg.Coll.Record(0, 0, true)
+		}
+		return
+	}
+	if config.LoginAfterSuccess() != "me" {
+		return
+	}
+	res, err := cfg.Client.Get("/api/v1/auth/me")
+	cfg.Checker.Assert(expect.Step{Label: "getAuthMe", StatusCode: 200}, res, err)
 }
 
 func recordGuest(chk *expect.Checker, step expect.Step, res client.Result, err error) {
@@ -224,6 +320,9 @@ func RunGuestLoop(ctx context.Context, agentID int, baseURL string, timeout time
 		c, err := client.New(baseURL, timeout)
 		if err != nil {
 			coll.Record(0, 0, true)
+			if log := logs.For(agentID); log != nil {
+				log.Fail("http client", err.Error())
+			}
 			return
 		}
 
@@ -240,6 +339,13 @@ func RunGuestLoop(ctx context.Context, agentID int, baseURL string, timeout time
 			RNG:      rng,
 			Coll:     coll,
 		})
+
+		if config.BehaviorSingleSession() {
+			if log != nil {
+				log.SessionEnd("perfil single-session: jornada concluída, encerrando agente")
+			}
+			return
+		}
 
 		if !pauseSessionGap(ctx, rng, log) {
 			return

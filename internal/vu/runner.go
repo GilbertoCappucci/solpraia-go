@@ -2,6 +2,7 @@ package vu
 
 import (
 	"context"
+	"fmt"
 	"math/rand"
 	"sync"
 	"time"
@@ -13,6 +14,7 @@ import (
 	"github.com/solpraia/solpraia-go/internal/client"
 	"github.com/solpraia/solpraia-go/internal/metrics"
 	"github.com/solpraia/solpraia-go/internal/registry"
+	"github.com/solpraia/solpraia-go/internal/runcontrol"
 	"github.com/solpraia/solpraia-go/internal/scenario"
 )
 
@@ -39,6 +41,7 @@ type RunConfig struct {
 	Registry            *registry.Registry
 	PersonalityDefaults agent.Defaults
 	Logs                *agentlog.Registry
+	Abort               *runcontrol.Controller
 }
 
 // Run executes until ctx is cancelled.
@@ -65,13 +68,22 @@ func Run(ctx context.Context, cfg RunConfig) error {
 
 	personalities := agent.SpawnPersonalities(opts.VUs, cfg.PersonalityDefaults, cfg.Seed)
 
+	abort := cfg.Abort
+	if abort == nil {
+		abort = runcontrol.New(ctx)
+	}
+	if cfg.Logs != nil {
+		cfg.Logs.SetAbortController(abort.Abort)
+	}
+	workerCtx := abort.Context()
+
 	var wg sync.WaitGroup
 	for i := 0; i < opts.VUs; i++ {
 		wg.Add(1)
 		p := personalities[i]
 		go func(person agent.Personality) {
 			defer wg.Done()
-			worker(ctx, cfg, person)
+			worker(workerCtx, cfg, person)
 		}(p)
 	}
 	wg.Wait()
@@ -137,7 +149,8 @@ func runHTTPWorker(ctx context.Context, cfg RunConfig, person agent.Personality,
 				last = latencies[len(latencies)-1]
 			}
 			cfg.Coll.Record(0, last, true)
-			log.Fail(cfg.Scenario.Name, runErr.Error())
+			log.Fail("cenário HTTP "+cfg.Scenario.Name, runErr.Error())
+			return
 		} else {
 			var last time.Duration
 			for _, d := range latencies {
@@ -194,8 +207,13 @@ func runAuthWorker(ctx context.Context, cfg RunConfig, person agent.Personality,
 		email, err := flow.GetMe()
 		if err != nil {
 			cfg.Coll.Record(401, 0, true)
-		} else if email != id.Email {
+			log.Fail("getAuthMe", err.Error())
+			return
+		}
+		if email != id.Email {
 			cfg.Coll.Record(200, 0, true)
+			log.Fail("getAuthMe", fmt.Sprintf("e-mail obtido %q != %q", email, id.Email))
+			return
 		}
 
 		if !sleep(ctx, person.ThinkPause(rng)) {

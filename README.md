@@ -17,6 +17,8 @@ O **solpraia-rust** segue política **API-first**: toda regra de negócio passa 
 
 Go é adequado aqui por **goroutines leves**, controle fino de taxa (RPS), timeouts e métricas exportáveis (Prometheus, JSON, stdout).
 
+**Fail-fast:** o primeiro `ALERT` / `FALHA` de qualquer agente (contrato HTTP ou fluxo/API) cancela o contexto compartilhado e **para todos os VUs**.
+
 ## O que o simulador **é** e **não é**
 
 | É | Não é |
@@ -88,6 +90,7 @@ Precedência: **shell** (já exportado) → **`.env`** → padrões → **flags 
 Parâmetros CLI (futuro: `--rps`, `--output`):
 
 - `--base-url`, `--scenario`, `--vus`, `--duration`, `--think-min`, `--think-max`, `--timeout`
+- `--agents-config`, `--behavior-config` (jornada `journey_guest`; catálogo em [config/behavior-profiles.md](config/behavior-profiles.md))
 
 **Pré-requisito:** instância do **solpraia-rust** rodando (`npm run dev` ou `cargo run -- serve` no repo Rust), banco e Redis conforme o ambiente alvo. O simulador **não** sobe infraestrutura.
 
@@ -118,7 +121,7 @@ Fases sugeridas:
 
 ## Segurança e dados
 
-- Rode **somente** contra ambientes de **dev/staging** com dados descartáveis. No **solpraia-rust**, `SOLPRAIA_GO=true` aponta o servidor para `solpraia_rust_simulator` e **ignora `registration_limit`** (ver [docs/config.md](../solpraia-rust/docs/config.md)). No **solpraia-go**, `SOLPRAIA_SIMULATOR_DATABASE_URL` no `.env` — a cada run o load faz **`migrate:fresh` + `db:seed core`** nesse banco (pule com `--skip-simulator-reset` ou `SOLPRAIA_RESET_SIMULATOR_DB=false`). Crie o banco uma vez: `createdb solpraia_rust_simulator`.
+- Rode **somente** contra **dev/staging** com dados descartáveis (mesmo PostgreSQL `solpraia_rust` do [solpraia-rust](../solpraia-rust/docs/config.md)). O load é só HTTP — migrate/seed ficam no Rust.
 - Não commitar senhas reais: usar variáveis de ambiente ou arquivo local ignorado pelo Git (`.env`, `secrets.yaml`).
 - Respeitar `throttle` e políticas do servidor alvo; o simulador deve permitir reduzir VUs/RPS ao receber `429`.
 

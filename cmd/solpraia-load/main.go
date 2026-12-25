@@ -13,8 +13,8 @@ import (
 	"github.com/solpraia/solpraia-go/internal/auth"
 	"github.com/solpraia/solpraia-go/internal/config"
 	"github.com/solpraia/solpraia-go/internal/metrics"
+	"github.com/solpraia/solpraia-go/internal/runcontrol"
 	"github.com/solpraia/solpraia-go/internal/scenario"
-	"github.com/solpraia/solpraia-go/internal/simdb"
 	"github.com/solpraia/solpraia-go/internal/vu"
 )
 
@@ -37,14 +37,7 @@ func main() {
 		os.Exit(2)
 	}
 
-	behaviorPath := os.Getenv(config.BehaviorConfigKey)
-	if behaviorPath == "" {
-		behaviorPath = config.DefaultBehaviorConfig
-	}
-	if err := config.LoadBehaviorFile(behaviorPath); err != nil {
-		fmt.Fprintf(os.Stderr, "behavior config: %v\n", err)
-		os.Exit(2)
-	}
+	behaviorConfigPath := config.BehaviorConfigPath()
 
 	baseURL := flag.String("base-url", config.BaseURL(), "solpraia-rust origin (no trailing slash)")
 	scenarioFlag := flag.String("scenario", config.Scenario(), "smoke | journey_guest | auth_session | auth_bearer | scenario .json")
@@ -54,7 +47,7 @@ func main() {
 	thinkMax := flag.Duration("think-max", config.ThinkMaxFromSources(), "max pause between iterations per VU")
 	timeout := flag.Duration("timeout", config.HTTPTimeout(), "per-request HTTP timeout")
 	agentsFlag := flag.String("agents-config", agentsConfigPath, "JSON file: role, personality, register, identity")
-	skipDBReset := flag.Bool("skip-simulator-reset", false, "do not migrate:fresh+seed core on solpraia_rust_simulator")
+	behaviorFlag := flag.String("behavior-config", behaviorConfigPath, "JSON file: journey_guest weights (landing, register, login)")
 	flag.Parse()
 
 	if *agentsFlag != agentsConfigPath {
@@ -64,28 +57,15 @@ func main() {
 		}
 	}
 
+	if err := config.LoadBehaviorFile(*behaviorFlag); err != nil {
+		fmt.Fprintf(os.Stderr, "behavior config: %v\n", err)
+		os.Exit(2)
+	}
+
 	def, err := scenario.Resolve(*scenarioFlag)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "scenario: %v\n", err)
 		os.Exit(2)
-	}
-
-	if config.ResetSimulatorOnStart() && !*skipDBReset {
-		prepCtx, prepCancel := context.WithTimeout(context.Background(), simdb.DefaultPrepareTimeout)
-		defer prepCancel()
-		rustRoot := config.RustProjectRoot()
-		if rustRoot == "" {
-			rustRoot = simdb.ResolveRustRoot()
-		}
-		err := simdb.Prepare(prepCtx, simdb.Config{
-			RustRoot:     rustRoot,
-			DatabaseURL:  config.DatabaseURL(),
-			SimulatorURL: config.SimulatorDatabaseURL(),
-		})
-		if err != nil {
-			fmt.Fprintf(os.Stderr, "simulator db: %v\n", err)
-			os.Exit(2)
-		}
 	}
 
 	if def.Kind == scenario.KindAuthSession || def.Kind == scenario.KindAuthBearer {
@@ -102,6 +82,8 @@ func main() {
 	ctx, cancel := context.WithTimeout(context.Background(), *duration)
 	defer cancel()
 
+	abort := runcontrol.New(ctx)
+
 	sigCh := make(chan os.Signal, 1)
 	signal.Notify(sigCh, syscall.SIGINT, syscall.SIGTERM)
 	go func() {
@@ -111,6 +93,7 @@ func main() {
 
 	coll := metrics.NewCollector()
 	logs := agentlog.NewRegistry(*vus)
+	logs.SetAbortController(abort.Abort)
 	runLogPath := config.RunLogPath()
 	if err := logs.SetRunLog(runLogPath); err != nil {
 		fmt.Fprintf(os.Stderr, "run log %s: %v\n", runLogPath, err)
@@ -128,7 +111,7 @@ func main() {
 	fmt.Printf("logs: stdout/stderr na tela; transcript fixo em %s\n", runLogPath)
 	logs.WriteRunHeader(header)
 
-	_ = vu.Run(ctx, vu.RunConfig{
+	_ = vu.Run(abort.Context(), vu.RunConfig{
 		BaseURL:  *baseURL,
 		Scenario: def,
 		Opts: vu.Options{
@@ -140,15 +123,17 @@ func main() {
 		Coll: coll,
 		Identity: agentIdentity,
 		Auth: auth.Config{
-			Password:            agentIdentity.Password,
-			Identity:            agentIdentity,
-			OTPLogPath:          config.OTPLogPath(),
-			CollisionRate:       config.RegisterCollisionRateFromSources(),
-			MaxRegisterAttempts: config.RegisterMaxAttempts(),
+			Password:             agentIdentity.Password,
+			Identity:             agentIdentity,
+			OTPLogPath:           config.OTPLogPath(),
+			CollisionRate:        config.RegisterCollisionRateFromSources(),
+			MaxRegisterAttempts:  config.RegisterMaxAttempts(),
+			RegisterVerification: config.RegisterVerificationMode(),
 		},
 		Ramp:                ramp,
 		PersonalityDefaults: config.AgentDefaults(*thinkMin, *thinkMax, ramp),
 		Logs:                logs,
+		Abort:               abort,
 	})
 
 	elapsed := time.Since(start)

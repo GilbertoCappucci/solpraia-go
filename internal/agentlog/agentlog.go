@@ -9,11 +9,15 @@ import (
 	"time"
 )
 
+// AbortFunc stops the entire run (all agents). Set on Registry via SetAbortController.
+type AbortFunc func(reason string)
+
 // Registry holds one logger/stats block per agent ID.
 type Registry struct {
 	mu     sync.Mutex
 	agents map[int]*Agent
 	file   *os.File
+	abort  AbortFunc
 }
 
 // Agent logs activity for a single synthetic user.
@@ -21,6 +25,7 @@ type Agent struct {
 	ID int
 
 	runLog   io.Writer
+	abort    AbortFunc
 	mu       sync.Mutex
 	sessions int
 	requests int
@@ -86,14 +91,27 @@ func (r *Registry) RunLogPath() string {
 	return r.file.Name()
 }
 
+// SetAbortController wires fail-fast: any Alert/Fail on an agent stops the whole run.
+func (r *Registry) SetAbortController(abort AbortFunc) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.abort = abort
+	for _, a := range r.agents {
+		a.abort = abort
+	}
+}
+
 // For returns the logger for an agent (fallback ID for unknown).
 func (r *Registry) For(id int) *Agent {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if a, ok := r.agents[id]; ok {
+		if a.abort == nil {
+			a.abort = r.abort
+		}
 		return a
 	}
-	a := &Agent{ID: id, runLog: r.file}
+	a := &Agent{ID: id, runLog: r.file, abort: r.abort}
 	r.agents[id] = a
 	return a
 }
@@ -129,6 +147,14 @@ func (a *Agent) SessionStart(plan string) {
 	a.emit("— nova sessão — %s", plan)
 }
 
+// SessionEnd logs that the agent finished its work (e.g. single-session journey).
+func (a *Agent) SessionEnd(reason string) {
+	a.mu.Lock()
+	a.current = reason
+	a.mu.Unlock()
+	a.emit("— agente encerrado — %s", reason)
+}
+
 // Alert logs contract or flow failure.
 func (a *Agent) Alert(label string, expect, got int, detail string) {
 	a.mu.Lock()
@@ -138,6 +164,7 @@ func (a *Agent) Alert(label string, expect, got int, detail string) {
 	line := fmt.Sprintf("ALERT %s esperado=%d obtido=%d %s", label, expect, got, detail)
 	fmt.Fprintf(os.Stderr, "[agent %d] %s\n", a.ID, line)
 	a.mirror(line)
+	a.stopRun(fmt.Sprintf("agent %d: %s (esperado HTTP %d)", a.ID, label, expect))
 }
 
 // Fail logs non-HTTP flow errors (bootstrap, verify).
@@ -149,6 +176,13 @@ func (a *Agent) Fail(step, detail string) {
 	line := fmt.Sprintf("FALHA %s: %s", step, detail)
 	fmt.Fprintf(os.Stderr, "[agent %d] %s\n", a.ID, line)
 	a.mirror(line)
+	a.stopRun(fmt.Sprintf("agent %d: FALHA %s", a.ID, step))
+}
+
+func (a *Agent) stopRun(reason string) {
+	if a.abort != nil {
+		a.abort(reason)
+	}
 }
 
 // RecordRequest updates counters (when not using OK/Alert paths).

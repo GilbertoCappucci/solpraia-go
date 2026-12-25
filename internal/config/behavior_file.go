@@ -13,6 +13,11 @@ const (
 	DefaultBehaviorConfig = "config/behavior.json"
 )
 
+// BehaviorConfigPath returns SOLPRAIA_BEHAVIOR_CONFIG or the default behavior JSON path.
+func BehaviorConfigPath() string {
+	return envOr(BehaviorConfigKey, DefaultBehaviorConfig)
+}
+
 var behaviorDoc behaviorDocument
 var behaviorLoaded bool
 
@@ -53,10 +58,14 @@ type stayBehavior struct {
 
 type registerBehavior struct {
 	CollisionFirst float64 `json:"collision_first"`
+	// Verification: full (default), email, phone (stop after verifyPhone), skip (stop at register 201).
+	Verification string `json:"verification"`
 }
 
 type loginBehavior struct {
 	WrongPassword float64 `json:"wrong_password"`
+	// AfterSuccess: stop (default), gates (ContinueFromRedirect), me (gates + getAuthMe).
+	AfterSuccess string `json:"after_success"`
 }
 
 // LoadBehaviorFile reads journey weights (missing file → built-in defaults).
@@ -124,6 +133,53 @@ func Behavior() behaviorDocument {
 		_ = LoadBehaviorFile("")
 	}
 	return behaviorDoc
+}
+
+// BehaviorSingleSession is true when exactly one landing branch has weight > 0
+// (e.g. behavior-register-only.json). The guest VU runs one journey and stops
+// even if the global test duration has not elapsed.
+// RegisterVerificationMode returns full, email, or skip for the register branch.
+func RegisterVerificationMode() string {
+	if !behaviorLoaded {
+		_ = LoadBehaviorFile("")
+	}
+	switch strings.ToLower(strings.TrimSpace(behaviorDoc.Register.Verification)) {
+	case "skip", "email", "phone":
+		return strings.ToLower(strings.TrimSpace(behaviorDoc.Register.Verification))
+	default:
+		return "full"
+	}
+}
+
+// LoginAfterSuccess returns stop, gates, or me after a successful loginWithPassword.
+func LoginAfterSuccess() string {
+	if !behaviorLoaded {
+		_ = LoadBehaviorFile("")
+	}
+	switch strings.ToLower(strings.TrimSpace(behaviorDoc.Login.AfterSuccess)) {
+	case "gates", "me":
+		return strings.ToLower(strings.TrimSpace(behaviorDoc.Login.AfterSuccess))
+	default:
+		return "stop"
+	}
+}
+
+func BehaviorSingleSession() bool {
+	e := Behavior().Landing.Edges
+	n := 0
+	if e.Bounce > 0 {
+		n++
+	}
+	if e.Stay > 0 {
+		n++
+	}
+	if e.Register > 0 {
+		n++
+	}
+	if e.Login > 0 {
+		n++
+	}
+	return n == 1
 }
 
 // TimingBounds returns configured pause ranges for journey steps.

@@ -22,11 +22,7 @@ const (
 	OTPLogPathKey      = "SOLPRAIA_OTP_LOG_PATH"
 	RampSpreadKey             = "SOLPRAIA_RAMP_SPREAD"
 	RegisterCollisionRateKey  = "SOLPRAIA_REGISTER_COLLISION_RATE"
-	RunLogPathKey              = "SOLPRAIA_RUN_LOG_PATH"
-	SimulatorDatabaseURLKey    = "SOLPRAIA_SIMULATOR_DATABASE_URL"
-	DatabaseURLKey             = "SOLPRAIA_DATABASE_URL"
-	RustRootKey                = "SOLPRAIA_RUST_ROOT"
-	ResetSimulatorDBKey        = "SOLPRAIA_RESET_SIMULATOR_DB"
+	RunLogPathKey = "SOLPRAIA_RUN_LOG_PATH"
 )
 
 // Defaults match local solpraia-rust dev.
@@ -108,34 +104,6 @@ func OTPLogPath() string {
 // RunLogPath is the fixed path for the full run transcript (truncated each start).
 func RunLogPath() string {
 	return envOr(RunLogPathKey, DefaultRunLogPath)
-}
-
-// SimulatorDatabaseURL is the PostgreSQL URL for solpraia_rust_simulator.
-func SimulatorDatabaseURL() string {
-	return strings.TrimSpace(os.Getenv(SimulatorDatabaseURLKey))
-}
-
-// DatabaseURL is the main solpraia_rust URL (for cargo child env). Derived from the simulator URL when unset.
-func DatabaseURL() string {
-	return strings.TrimSpace(os.Getenv(DatabaseURLKey))
-}
-
-// RustProjectRoot is the path to the solpraia-rust checkout (migrate/seed subprocess).
-func RustProjectRoot() string {
-	return strings.TrimSpace(os.Getenv(RustRootKey))
-}
-
-// ResetSimulatorOnStart defaults true; set SOLPRAIA_RESET_SIMULATOR_DB=false to skip.
-func ResetSimulatorOnStart() bool {
-	raw := strings.TrimSpace(os.Getenv(ResetSimulatorDBKey))
-	if raw == "" {
-		return true
-	}
-	v, err := strconv.ParseBool(raw)
-	if err != nil {
-		return true
-	}
-	return v
 }
 
 // RampSpread is the max StartDelay spread per agent at boot.

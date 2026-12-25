@@ -75,7 +75,7 @@ Cada agente `ID = n` é um **dono** independente:
 2. Portões de verificação **completos** (`verifyEmail`, `verifyPhone`, OTP pós-login se a plataforma exigir).
 3. Loop: `getAuthMe` com **cookie** (`auth_session`) ou **Bearer** após `issueAuthToken` (`auth_bearer`).
 
-**OTP em dev:** códigos de 6 dígitos saem na fila com `MAIL_MAILER=log` / SMS debug. Configure `SOLPRAIA_OTP_LOG_PATH` apontando para o arquivo ou terminal log do `npm run dev` (o simulador faz poll no arquivo).
+**OTP em dev:** códigos de 6 dígitos saem na fila com `MAIL_MAILER=log` / SMS debug. Configure `SOLPRAIA_OTP_LOG_PATH` apontando para o arquivo do `tee` do `npm run dev` (ex. `solpraia-rust/storage/logs/dev-combined.log`). O simulador lê **só bytes novos** após cada `resend` e correlaciona pelo **e-mail** (`Mail logged` / `to=adminN@…`) ou **telefone** (`SMS logged` / `to=+55…`), para vários agentes no mesmo arquivo.
 
 **Limite de cadastro:** no Rust, `registration_limit` default é **5** admins (`src/config/auth/registration.rs`). Para mais de 5 agentes novos, aumente esse limite no dev ou deixe os agentes 6+ caírem só em login (conta já criada numa corrida anterior).
 

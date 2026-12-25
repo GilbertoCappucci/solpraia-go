@@ -2,7 +2,6 @@ package agent
 
 import (
 	"fmt"
-	"strconv"
 	"strings"
 )
 
@@ -39,7 +38,7 @@ func NewIdentity(index int, cfg IdentityConfig) Identity {
 	if namePrefix == "" {
 		namePrefix = "Admin"
 	}
-	digits := phoneDigits(index)
+	digits := phoneNationalDigits(index)
 	return Identity{
 		Index: index,
 		Name:  fmt.Sprintf("%s%d", namePrefix, index),
@@ -48,34 +47,17 @@ func NewIdentity(index int, cfg IdentityConfig) Identity {
 	}
 }
 
-// phoneDigits implements the admin phone series documented in docs/agent-personalities.md.
-func phoneDigits(index int) string {
-	const firstBase = "11123456789"
-	const secondBase = "223456781"
-
+// phoneNationalDigits returns an 11-digit BR mobile (DDD 11 + 9 + 8-digit suffix) unique per agent.
+// E.164 is always +55 + these 11 digits (13 digits total), within ITU-T limits and Rust MobilePhone rule.
+func phoneNationalDigits(index int) string {
 	if index < 1 {
 		index = 1
 	}
-	if index == 1 {
-		return firstBase
+	const maxIndex = 99_999_999
+	if index > maxIndex {
+		index = ((index-1)%maxIndex + 1)
 	}
-	if index <= 99 {
-		s := firstBase
-		for i := 2; i <= index; i++ {
-			s += strconv.Itoa((i - 1) % 10)
-		}
-		return s
-	}
-
-	offset := index - 99
-	if offset == 1 {
-		return secondBase
-	}
-	s := secondBase
-	for i := 2; i <= offset; i++ {
-		s += strconv.Itoa((i - 1) % 10)
-	}
-	return s
+	return fmt.Sprintf("119%08d", index)
 }
 
 // formatBrazilMobile turns digit runs into a register-friendly BR mobile (+55 DDD 9…).

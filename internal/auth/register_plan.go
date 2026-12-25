@@ -110,22 +110,21 @@ func containsAny(s string, parts ...string) bool {
 	return false
 }
 
-// duplicateIsOwnAccount reports whether a 422 means this agent's account already exists.
-func duplicateIsOwnAccount(body []byte, self agent.Identity) bool {
+// OwnAccountDuplicate reports whether a 422 means this agent's e-mail or phone is already registered.
+func OwnAccountDuplicate(body []byte, self agent.Identity) bool {
 	errs := validationErrors(body)
 	if errs == nil {
 		return looksLikeDuplicate(body)
 	}
 	emailTaken := fieldHasTaken(errs, "email")
 	phoneTaken := fieldHasTaken(errs, "phone")
-	if emailTaken && !phoneTaken {
+	// E-mail duplicado no nosso POST ⇒ conta deste adminN já existe.
+	if emailTaken {
 		return true
 	}
-	if phoneTaken && !emailTaken {
-		return true
-	}
-	if emailTaken && phoneTaken {
-		return true
+	// Só telefone em uso: outro usuário ou colisão — não inferir que login com nosso e-mail vai funcionar.
+	if phoneTaken {
+		return false
 	}
 	return looksLikeDuplicate(body)
 }

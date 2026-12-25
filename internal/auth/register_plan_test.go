@@ -33,3 +33,24 @@ func TestPlanRegisterIntentionalCollision(t *testing.T) {
 		t.Fatal("expected intentional collisions with rate 1.0")
 	}
 }
+
+func TestOwnAccountDuplicate(t *testing.T) {
+	t.Parallel()
+
+	self := agent.NewIdentity(6, agent.IdentityConfig{EmailDomain: "solpraia.com.br", Password: "x"})
+
+	taken := `{"errors":{"email":["The email has already been taken."]}}`
+	if !OwnAccountDuplicate([]byte(taken), self) {
+		t.Fatal("email taken should be own duplicate for register retry/login")
+	}
+
+	phoneInvalid := `{"errors":{"phone":["Informe um celular válido com código do país ou DDD brasileiro."]}}`
+	if OwnAccountDuplicate([]byte(phoneInvalid), self) {
+		t.Fatal("phone validation must not be treated as existing account")
+	}
+
+	phoneOnlyTaken := `{"errors":{"phone":["Este telefone já está em uso."]}}`
+	if OwnAccountDuplicate([]byte(phoneOnlyTaken), self) {
+		t.Fatal("phone-only taken must not assume own account exists")
+	}
+}

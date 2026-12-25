@@ -62,12 +62,13 @@ Cada agente `ID = n` é um **dono** independente:
 | Nome | `Admin{n}` |
 | Telefone | Série customizada, depois `+55` na API — ver `internal/agent/identity.go` |
 
-**Telefones (dígitos nacionais antes do `+55`):**
+**Telefones (celular BR válido, E.164 `+55` + 11 dígitos nacionais):**
 
-- `admin1` → `11123456789`
-- `admin2` → `111234567891` (acrescenta um dígito ao longo da série)
-- `admin3` → `1112345678912`, … até `admin99`
-- `admin100` → nova base `223456781`, mesma lógica de acréscimo
+- Padrão: DDD **11**, nono dígito **9**, sufixo **8 dígitos** = índice do agente (`119` + `zero_pad(n, 8)`).
+- `admin1` → `+5511900000001`, `admin2` → `+5511900000002`, … até `admin99_999_999`.
+- Série antiga (concatenação em `11123456789`) gerava números longos demais e `422` de validação no Rust — **não** reutilizar.
+
+Contas criadas com a série antiga no Postgres precisam de `migrate:fresh` ou cadastro manual com o telefone novo antes de load tests amplos.
 
 **Fluxo por agente (cenários `auth_session` / `auth_bearer`):**
 
@@ -77,7 +78,11 @@ Cada agente `ID = n` é um **dono** independente:
 
 **OTP em dev:** códigos de 6 dígitos saem na fila com `MAIL_MAILER=log` / SMS debug. Configure `SOLPRAIA_OTP_LOG_PATH` apontando para o arquivo do `tee` do `npm run dev` (ex. `solpraia-rust/storage/logs/dev-combined.log`). O simulador lê **só bytes novos** após cada `resend` e correlaciona pelo **e-mail** (`Mail logged` / `to=adminN@…`) ou **telefone** (`SMS logged` / `to=+55…`), para vários agentes no mesmo arquivo.
 
-**Limite de cadastro:** no Rust, `registration_limit` default é **5** admins (`src/config/auth/registration.rs`). Para mais de 5 agentes novos, aumente esse limite no dev ou deixe os agentes 6+ caírem só em login (conta já criada numa corrida anterior).
+**Limite de cadastro:** no Rust, `registration_limit` default é **5** linhas em `admins` (`src/config/auth/registration.rs`) — inclui o operador de plataforma se o seed criou `Admin` para ele. Com **10 VUs** de cadastro novo, suba o limite (ex. **15**) no dev ou espere **`403`** no register e login só para quem já existir no banco.
+
+**Binário:** após mudanças no simulador, rode `make build` e execute `./bin/solpraia-load` (não um binário antigo no PATH). Fail-fast em linha `ALERT … (esperado HTTP …)` indica build velho.
+
+**Banco:** antes de carga com a nova série de telefones, apague `admin*@solpraia.com.br` órfãos ou `migrate:fresh` no Rust — contas da série antiga geram `422` de e-mail em uso e login com senha que não bate.
 
 ### Colisões aleatórias no cadastro (`registry` + `PlanRegister`)
 

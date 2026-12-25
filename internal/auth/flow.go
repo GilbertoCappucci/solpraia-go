@@ -86,7 +86,7 @@ func (f *Flow) Bootstrap(ctx context.Context, id agent.Identity, reg *registry.R
 				// Expected duplicate of another user — retry with own valid data.
 				continue
 			}
-			if duplicateIsOwnAccount(res.Body, id) || looksLikeDuplicate(res.Body) {
+			if OwnAccountDuplicate(res.Body, id) || looksLikeDuplicate(res.Body) {
 				redirect, err = f.login(ctx, id)
 				if err != nil {
 					return err

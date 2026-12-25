@@ -134,10 +134,23 @@ func runRegister(ctx context.Context, cfg GuestSessionConfig, plan RegisterPlan,
 	}
 
 	if post.StatusCode == 422 {
-		recordGuest(cfg.Checker, expect.Step{Label: "registerAccount (exists)", StatusCode: 422}, post, postErr)
-		if cfg.Registry != nil {
-			cfg.Registry.Mark(id)
+		if auth.OwnAccountDuplicate(post.Body, id) {
+			recordGuest(cfg.Checker, expect.Step{Label: "registerAccount (exists)", StatusCode: 422}, post, postErr)
+			if cfg.Registry != nil {
+				cfg.Registry.Mark(id)
+			}
+			runLogin(ctx, cfg, LoginPlan{WrongPassword: false}, recoveryHop+1)
+			return
 		}
+		recordGuest(cfg.Checker, expect.Step{Label: "registerAccount (validation)", StatusCode: 422}, post, postErr)
+		if cfg.Log != nil {
+			cfg.Log.Doing("cadastro rejeitado (validação); não tentando login")
+		}
+		return
+	}
+
+	if post.StatusCode == 403 {
+		recordGuest(cfg.Checker, expect.Step{Label: "registerAccount (limit)", StatusCode: 403}, post, postErr)
 		runLogin(ctx, cfg, LoginPlan{WrongPassword: false}, recoveryHop+1)
 		return
 	}
@@ -338,6 +351,10 @@ func endSingleSession(log *agentlog.Agent, loadLogs *agentlog.Registry) {
 	st := log.Snapshot()
 	if st.LastFatal != "" {
 		log.SessionEnd("encerrado com erro: " + st.LastFatal)
+		return
+	}
+	if st.Alerts > 0 && st.Errors == 0 {
+		log.SessionEnd(fmt.Sprintf("perfil single-session: jornada encerrada com %d alerta(s) de contrato (sem fail-fast)", st.Alerts))
 		return
 	}
 	if loadLogs != nil {

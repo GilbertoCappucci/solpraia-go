@@ -88,6 +88,7 @@ Mismatch de status ainda aparece nas métricas HTTP agregadas (`errors` do colle
 
 - **Intent** não substitui o servidor: se o plano era “login com senha errada”, o cliente envia senha errada e **aceita** `422`.
 - Se o plano era “cadastro válido” mas a API falha (limite de admins), o agente **replaneja** (hoje: ciclo register em [agent-personalities.md](agent-personalities.md); no modelo: voltar ao nó pai ou encerrar sessão).
+- `422` no cadastro com **e-mail/telefone já em uso** → login; `422` de **validação** (ex. telefone inválido) → **não** tenta login com credenciais que nunca foram gravadas (`OwnAccountDuplicate` em `internal/auth`).
 
 ---
 

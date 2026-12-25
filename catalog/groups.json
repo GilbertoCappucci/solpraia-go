@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "groups": [
+    {
+      "id": "meta",
+      "name": "Meta / diagnóstico",
+      "operations": ["getApiVersion"]
+    }
+  ]
+}

@@ -1,1 +1,0 @@
-/home/gilberto/projects/solpraia-rust/docs/api/catalog.md

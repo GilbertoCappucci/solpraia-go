@@ -91,6 +91,9 @@ func RunAgent(
 	if d := agent.Personality.StartDelayMS; d > 0 {
 		time.Sleep(time.Duration(d) * time.Millisecond)
 	}
+	if d := agent.Behavior.AuthThinkMS; d > 0 {
+		time.Sleep(time.Duration(d) * time.Millisecond)
+	}
 	cfg, err := newAgentHTTPConfig(baseURL, agent, verbose)
 	if err != nil {
 		return err
@@ -118,7 +121,7 @@ func RunAgent(
 		time.Sleep(time.Duration(d) * time.Millisecond)
 	}
 
-	return funnel.RunAuto(&cfg, contract, usageCat, funnelCat, maxSteps, verbose, agent.Scenario.StopAfter)
+	return funnel.RunAuto(&cfg, contract, usageCat, funnelCat, maxSteps, verbose, agent.Scenario.StopAfter, FunnelTiming(agent))
 }
 
 func newAgentHTTPConfig(baseURL string, agent *HumanAgent, verbose bool) (apitest.Config, error) {
@@ -199,6 +202,7 @@ func printBatchBanner(m BatchMeta) {
 
 func printAgentSummary(agent *HumanAgent) {
 	fmt.Printf("  role: %s | nome: %s <%s>\n", agent.Personality.Role, agent.Identity.DisplayName, agent.Credentials.Email)
-	fmt.Printf("  auth_path: %s | stop: %s | pace: %.2f start: %dms\n",
-		agent.AuthPath, agent.Scenario.StopAfter, agent.Personality.Pace, agent.Personality.StartDelayMS)
+	fmt.Printf("  auth_path: %s | stop: %s | pace: %.2f start: %dms auth_think: %dms funnel_think: ~%d–%dms\n",
+		agent.AuthPath, agent.Scenario.StopAfter, agent.Personality.Pace, agent.Personality.StartDelayMS,
+		agent.Behavior.AuthThinkMS, agent.Personality.FunnelThinkMinMS, agent.Personality.FunnelThinkMaxMS)
 }

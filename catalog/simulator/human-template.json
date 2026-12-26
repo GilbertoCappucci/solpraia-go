@@ -21,7 +21,7 @@
     "default_role": "admin",
     "pace_min": 0.85,
     "pace_max": 1.15,
-    "start_delay_ms": { "max": 3000 }
+    "start_delay_ms": { "min": 0, "max": 3000 }
   },
   "random": {
     "password_length": 12
@@ -41,8 +41,11 @@
     }
   },
   "behavior": {
+    "auth_think_delay_ms": { "min": 400, "max": 3500 },
     "think_delay_ms": { "min": 200, "max": 2500 },
+    "funnel_step_think_ms": { "min": 300, "max": 4000 },
     "otp_retry_max": 3,
-    "resend_cooldown_respect": true
+    "resend_cooldown_respect": true,
+    "resend_cooldown_seconds": { "email": 10, "phone": 10 }
   }
 }

@@ -2,6 +2,7 @@ package funnel
 
 import (
 	"fmt"
+	"os"
 	"strings"
 
 	"github.com/GilbertoCappucci/solpraia-go/internal/apitest"
@@ -56,6 +57,7 @@ func Enrich(snap *Snapshot, funnelCat *Catalog) {
 }
 
 // RunAuto avança o funil: bootstrap → auto_run → … até terminal ou bloqueio.
+// timing opcional: pausas entre passos e retries de resend OTP (simulate run).
 func RunAuto(
 	cfg *apitest.Config,
 	contract map[string]catalog.Operation,
@@ -64,6 +66,7 @@ func RunAuto(
 	maxSteps int,
 	verbose bool,
 	stopAfter string,
+	timing *Timing,
 ) error {
 	if cfg == nil {
 		return fmt.Errorf("config ausente")
@@ -115,23 +118,39 @@ func RunAuto(
 		if !has {
 			usage = catalog.UsageOperation{}
 		}
-		if _, err := EnsureOTPCode(cfg, contract, usageCat, snap, autoID, usage, verbose); err != nil {
-			return err
+		if timing != nil {
+			timing.sleepStepThink(verbose)
 		}
-		if err := canAutoRun(op, usage, &cfg.Substitutor); err != nil {
-			return blocked(snap, err.Error())
+		otpAttempts := 1
+		if timing != nil {
+			otpAttempts = timing.otpAttempts()
 		}
-		prevAction = snap.Bootstrap.NextAction
-		lastWasReadOnly = strings.EqualFold(op.Method, "GET")
-		runRes, err := apitest.RunOne(*cfg, op, usage)
-		if err != nil {
-			return err
+		for otpTry := 1; otpTry <= otpAttempts; otpTry++ {
+			if _, err := EnsureOTPCode(cfg, contract, usageCat, snap, autoID, usage, timing, verbose); err != nil {
+				return err
+			}
+			if err := canAutoRun(op, usage, &cfg.Substitutor); err != nil {
+				return blocked(snap, err.Error())
+			}
+			prevAction = snap.Bootstrap.NextAction
+			lastWasReadOnly = strings.EqualFold(op.Method, "GET")
+			runRes, err := apitest.RunOne(*cfg, op, usage)
+			if err != nil {
+				return err
+			}
+			apitest.PrintHuman(runRes)
+			if runRes.Passed {
+				AbsorbDebugCode(cfg, runRes.ResponseBody, verbose)
+				break
+			}
+			if !usageNeedsCode(usage) || otpTry >= otpAttempts {
+				return fmt.Errorf("%s HTTP %d", autoID, runRes.GotStatus)
+			}
+			if verbose {
+				fmt.Fprintf(os.Stderr, "[simulate] verify falhou — novo resend (%d/%d)\n", otpTry, otpAttempts)
+			}
+			ClearOTPCode(cfg)
 		}
-		apitest.PrintHuman(runRes)
-		if !runRes.Passed {
-			return fmt.Errorf("%s HTTP %d", autoID, runRes.GotStatus)
-		}
-		AbsorbDebugCode(cfg, runRes.ResponseBody, verbose)
 	}
 	return fmt.Errorf("simulate: atingiu -max-steps=%d sem chegar em app", maxSteps)
 }

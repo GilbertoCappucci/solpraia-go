@@ -86,6 +86,7 @@ func GenerateHuman(cat *Catalog, opts GenerateOpts) (*HumanAgent, error) {
 		authMode = AuthModeBearerToken
 	}
 
+	authThink := person.AuthThinkPauseMS(rng)
 	think := person.ThinkPauseMS(rng)
 
 	return &HumanAgent{
@@ -120,9 +121,12 @@ func GenerateHuman(cat *Catalog, opts GenerateOpts) (*HumanAgent, error) {
 			PaymentMethodIntent: pick(rng, cat.Pools.PaymentMethodIntents, "unset"),
 		},
 		Behavior: Behavior{
-			ThinkDelayMS:          think,
-			OTPRetryMax:           cat.Template.Behavior.OTPRetryMax,
-			ResendCooldownRespect: cat.Template.Behavior.ResendCooldownRespect,
+			AuthThinkMS:            authThink,
+			ThinkDelayMS:           think,
+			OTPRetryMax:            cat.Template.Behavior.OTPRetryMax,
+			ResendCooldownRespect:  cat.Template.Behavior.ResendCooldownRespect,
+			ResendCooldownEmailSec: cat.Template.Behavior.ResendCooldownSeconds.Email,
+			ResendCooldownPhoneSec: cat.Template.Behavior.ResendCooldownSeconds.Phone,
 		},
 		Scenario: Scenario{
 			Goal:      pick(rng, cat.Pools.ScenarioGoals, "reach_app"),

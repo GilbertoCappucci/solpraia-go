@@ -32,6 +32,7 @@ type Template struct {
 		PaceMin      float64 `json:"pace_min"`
 		PaceMax      float64 `json:"pace_max"`
 		StartDelayMS struct {
+			Min int `json:"min"`
 			Max int `json:"max"`
 		} `json:"start_delay_ms"`
 	} `json:"personality"`
@@ -48,12 +49,24 @@ type Template struct {
 		RememberLoginWeights map[string]float64 `json:"remember_login_weights"`
 	} `json:"client"`
 	Behavior struct {
+		AuthThinkDelayMS struct {
+			Min int `json:"min"`
+			Max int `json:"max"`
+		} `json:"auth_think_delay_ms"`
 		ThinkDelayMS struct {
 			Min int `json:"min"`
 			Max int `json:"max"`
 		} `json:"think_delay_ms"`
-		OTPRetryMax           int  `json:"otp_retry_max"`
+		FunnelStepThinkMS struct {
+			Min int `json:"min"`
+			Max int `json:"max"`
+		} `json:"funnel_step_think_ms"`
+		OTPRetryMax           int `json:"otp_retry_max"`
 		ResendCooldownRespect bool `json:"resend_cooldown_respect"`
+		ResendCooldownSeconds struct {
+			Email int `json:"email"`
+			Phone int `json:"phone"`
+		} `json:"resend_cooldown_seconds"`
 	} `json:"behavior"`
 }
 
@@ -118,6 +131,15 @@ func loadTemplate(path string) (*Template, error) {
 	}
 	if t.Personality.PaceMax < t.Personality.PaceMin {
 		t.Personality.PaceMax = t.Personality.PaceMin
+	}
+	if t.Behavior.OTPRetryMax < 1 {
+		t.Behavior.OTPRetryMax = 3
+	}
+	if t.Behavior.ResendCooldownSeconds.Email <= 0 {
+		t.Behavior.ResendCooldownSeconds.Email = 10
+	}
+	if t.Behavior.ResendCooldownSeconds.Phone <= 0 {
+		t.Behavior.ResendCooldownSeconds.Phone = 10
 	}
 	return &t, nil
 }

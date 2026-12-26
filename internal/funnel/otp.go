@@ -83,6 +83,7 @@ func EnsureOTPCode(
 	snap *Snapshot,
 	verifyOpID string,
 	usage catalog.UsageOperation,
+	timing *Timing,
 	verbose bool,
 ) (bool, error) {
 	if !usageNeedsCode(usage) {
@@ -98,33 +99,52 @@ func EnsureOTPCode(
 	if resendID == "" {
 		return false, nil
 	}
-	op, ok := contract[resendID]
-	if !ok {
-		return false, fmt.Errorf("resend %q não está no contrato", resendID)
-	}
 	resendUsage, has := usageCat.Get(resendID)
 	if !has {
 		resendUsage = catalog.UsageOperation{ExpectStatus: 200}
 	}
-	if verbose {
-		fmt.Fprintf(os.Stderr, "[simulate] OTP: POST %s para obter debug_code\n", resendID)
+
+	attempts := 1
+	if timing != nil {
+		attempts = timing.otpAttempts()
 	}
-	res, err := apitest.RunOne(*cfg, op, resendUsage)
-	if err != nil {
-		return false, err
+	for try := 1; try <= attempts; try++ {
+		if verbose && attempts > 1 {
+			fmt.Fprintf(os.Stderr, "[simulate] OTP: resend tentativa %d/%d\n", try, attempts)
+		}
+		res, outcome, err := runResendOnce(cfg, contract, resendID, resendUsage, verbose)
+		if err != nil {
+			return false, err
+		}
+		if absorbResendCode(cfg, outcome, verbose) || substHasCode(&cfg.Substitutor) {
+			_ = verifyOpID
+			return true, nil
+		}
+		throttled := outcome.Throttled || (res != nil && !res.Passed)
+		if throttled && try < attempts {
+			waitResendCooldown(resendID, timing, verbose)
+			continue
+		}
+		if res != nil && !res.Passed && !outcome.Throttled {
+			return false, fmt.Errorf("%s HTTP %d (sem debug_code?)", resendID, res.GotStatus)
+		}
+		if try < attempts && (outcome.Throttled || outcome.DebugCode == "") {
+			waitResendCooldown(resendID, timing, verbose)
+			continue
+		}
+		break
 	}
-	if verbose {
-		apitest.PrintHuman(res)
-	} else if !res.Passed {
-		apitest.PrintHuman(res)
-	}
-	if !res.Passed {
-		return false, fmt.Errorf("%s HTTP %d (sem debug_code?)", resendID, res.GotStatus)
-	}
-	AbsorbDebugCode(cfg, res.ResponseBody, verbose)
 	if !substHasCode(&cfg.Substitutor) {
 		return false, nil
 	}
 	_ = verifyOpID
 	return true, nil
+}
+
+// ClearOTPCode remove ${code} para novo resend após verify falho.
+func ClearOTPCode(cfg *apitest.Config) {
+	if cfg == nil {
+		return
+	}
+	cfg.SetSubstVar("code", "")
 }

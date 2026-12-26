@@ -92,11 +92,14 @@ type BillingIntent struct {
 	PaymentMethodIntent string `json:"payment_method_intent"`
 }
 
-// Behavior tolerância a OTP e pausa única antes do funnel (derivada da personalidade).
+// Behavior pausas amostradas no spawn + tolerância OTP (valores do human-template.json).
 type Behavior struct {
-	ThinkDelayMS          int  `json:"think_delay_ms"`
-	OTPRetryMax           int  `json:"otp_retry_max"`
-	ResendCooldownRespect bool `json:"resend_cooldown_respect"`
+	AuthThinkMS             int  `json:"auth_think_ms"`
+	ThinkDelayMS            int  `json:"think_delay_ms"`
+	OTPRetryMax             int  `json:"otp_retry_max"`
+	ResendCooldownRespect   bool `json:"resend_cooldown_respect"`
+	ResendCooldownEmailSec  int  `json:"resend_cooldown_email_sec"`
+	ResendCooldownPhoneSec  int  `json:"resend_cooldown_phone_sec"`
 }
 
 // Scenario objetivo do run (até onde o simulador deve ir).

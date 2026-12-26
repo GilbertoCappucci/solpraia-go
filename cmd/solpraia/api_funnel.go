@@ -47,7 +47,7 @@ func cmdAPIFunnel(args []string) {
 	}
 
 	if *auto {
-		err := funnel.RunAuto(&cfg, contract, usageCat, funnelCat, *maxSteps, *verbose, "")
+		err := funnel.RunAuto(&cfg, contract, usageCat, funnelCat, *maxSteps, *verbose, "", nil)
 		if err != nil {
 			if strings.HasPrefix(err.Error(), "simulate bloqueado") {
 				os.Exit(2)

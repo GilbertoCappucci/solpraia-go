@@ -25,3 +25,23 @@ go run ./cmd/solpraia simulate run -n 30 -verbose
 Depois do spawn: `register` / `login` → funnel (`resolveAuthBootstrap`).
 
 Histórico do simulador antigo: [legacy.md](legacy.md).
+
+## Tempos de comportamento (`human-template.json` → `behavior`)
+
+| Campo | Quando |
+| --- | --- |
+| `personality.start_delay_ms` min/max | Antes de tudo (abrir o app / entrar na fila). |
+| `behavior.auth_think_delay_ms` | Depois do `start_delay`, **antes** do POST register/login (“digitando”). |
+| `behavior.think_delay_ms` | **Depois** do auth, **antes** do funnel `-auto`. |
+| `behavior.funnel_step_think_ms` | **Cada passo** do funnel, após o bootstrap e **antes** do `auto_run`. |
+| `personality.pace_min` / `pace_max` | Multiplica todos os thinks acima (por agente). |
+
+OTP:
+
+| Campo | Efeito |
+| --- | --- |
+| `otp_retry_max` | Tentativas de resend (e nova verify se POST com `${code}` falhar). |
+| `resend_cooldown_respect` | Se o Rust responder `*-throttled` sem `debug_code`, espera `resend_cooldown_seconds` e tenta de novo. |
+| `resend_cooldown_seconds.email` / `.phone` | Alinhar com `email_otp_resend_seconds` / `phone_otp_resend_seconds` no solpraia-rust (default 10). |
+
+`api funnel -auto` **não** usa essas pausas (`timing` nil); só `simulate run`.

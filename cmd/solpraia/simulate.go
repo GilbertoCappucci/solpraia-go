@@ -131,7 +131,7 @@ func cmdSimulateHumanShowTemplate() {
 	fmt.Println()
 	sections := []string{
 		"meta — agent_id, index, identity_mode, personality_rng_seed",
-		"personality — role, pace, start_delay_ms, think min/max",
+		"personality — role, pace, start_delay_ms, auth/funnel/post-auth think",
 		"identity — display_name (indexed: AdminN ou random pools)",
 		"credentials + contact — API register/login",
 		"client, locale, auth_path, security, billing, behavior, scenario",

@@ -2,8 +2,8 @@
 
 Cliente em **Go** com dois objetivos:
 
-1. **Testar APIs** do [solpraia-rust](../solpraia-rust/) (`/api/v1`).
-2. **Simular agentes** de uso real (futuro).
+1. **Testar APIs** do [solpraia-rust](../solpraia-rust/) (`/api/v1`) — `api test`, `api test-group`.
+2. **Simular uso** do funil (orchestrator + commands) — `api funnel` / `api funnel -auto`.
 
 ## Catálogo de contrato (solpraia-rust)
 
@@ -26,6 +26,8 @@ Placeholders `${EMAIL}`, `${PASSWORD}`, `${token}`, etc. são preenchidos **no c
 
 Grupos para `test-group` / `test-all`: **`catalog/groups.json`**.
 
+Mapa cliente `next_action` → `operationId` (sem regra de negócio): **`catalog/funnel.json`**.
+
 ## Configuração
 
 ```bash
@@ -42,6 +44,21 @@ go run ./cmd/solpraia api test issueAuthToken \
 go run ./cmd/solpraia api test confirmPlanPayment \
   -email seu@email.com -password 'suasenha' \
   -var plan_payment_id=1
+
+# orchestrator cold start
+go run ./cmd/solpraia api test resolveAuthBootstrap
+
+# funil: anonymous → login (cookie) → bootstrap de novo
+go run ./cmd/solpraia api test-group auth-funnel \
+  -email seu@email.com -password 'suasenha' -verbose
+
+# orchestrator: onde o Rust quer que você vá + quais APIs chamar
+go run ./cmd/solpraia api funnel
+
+# simular: login automático; OTP via data.debug_code (resend + reveal no Rust dev)
+go run ./cmd/solpraia api funnel -auto \
+  -email seu@email.com -password 'suasenha' -verbose
+# 2FA TOTP: -var code=123456 (não vem de debug_code)
   # Bearer: copie access_token da resposta de issueAuthToken:
   #   -bearer '…'   ou SOLPRAIA_BEARER_TOKEN no .env
 
@@ -79,8 +96,9 @@ go run ./cmd/solpraia api test issueAuthToken -body @./my-token-request.json
 | Comando | Estado |
 | --- | --- |
 | `api test <operationId>` | **ativo** |
-| `api test-group <groupId>` | esqueleto |
-| `api test-all` | esqueleto |
+| `api test-group <groupId>` | **ativo** (sequência + cookie jar) |
+| `api test-all` | **ativo** (todos os grupos em `groups.json`) |
+| `api funnel` | **ativo** (bootstrap + sugestões; `-auto` simula passos) |
 
 ## Build
 

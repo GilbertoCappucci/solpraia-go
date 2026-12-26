@@ -5,6 +5,20 @@
       "id": "meta",
       "name": "Meta / diagnóstico",
       "operations": ["getApiVersion"]
+    },
+    {
+      "id": "orchestrators",
+      "name": "Orchestrators",
+      "operations": ["resolveAuthBootstrap"]
+    },
+    {
+      "id": "auth-funnel",
+      "name": "Auth — bootstrap → login → bootstrap (sessão)",
+      "operations": [
+        "resolveAuthBootstrap",
+        "loginWithPassword",
+        "resolveAuthBootstrap"
+      ]
     }
   ]
 }

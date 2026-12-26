@@ -4,6 +4,10 @@
     "getApiVersion": {
       "expect_status": 200
     },
+    "resolveAuthBootstrap": {
+      "expect_status": 200,
+      "note": "Cold start; com cookie/Bearer reflete sessão. Grupo auth-funnel repete após loginWithPassword."
+    },
     "issueAuthToken": {
       "expect_status": 200,
       "body": {
@@ -19,6 +23,40 @@
         "password": "${PASSWORD}",
         "remember": false
       }
+    },
+    "verifyEmail": {
+      "expect_status": 200,
+      "body": {
+        "code": "${code}"
+      }
+    },
+    "verifyPhone": {
+      "expect_status": 200,
+      "body": {
+        "code": "${code}"
+      }
+    },
+    "completeLoginPhoneOtpChallenge": {
+      "expect_status": 200,
+      "body": {
+        "code": "${code}"
+      }
+    },
+    "completeTwoFactorChallenge": {
+      "expect_status": 200,
+      "body": {
+        "code": "${code}"
+      },
+      "note": "TOTP do app autenticador — use -var code=… (resend não revela)"
+    },
+    "resendEmailVerification": {
+      "expect_status": 200
+    },
+    "resendPhoneVerification": {
+      "expect_status": 200
+    },
+    "resendLoginPhoneOtpChallenge": {
+      "expect_status": 200
     },
     "registerAccount": {
       "expect_status": 201,

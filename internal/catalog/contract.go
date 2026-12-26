@@ -122,11 +122,22 @@ func (o Operation) RequiresJSONBody() bool {
 	return true
 }
 
-// NeedsBearer indica se o índice sugere autenticação Bearer/sessão.
-func (o Operation) NeedsBearer() bool {
+// NeedsAuth indica se o índice exige autenticação (Bearer e/ou cookie de sessão).
+func (o Operation) NeedsAuth() bool {
 	s := strings.ToLower(o.AuthSummary)
 	if strings.Contains(s, "nenhuma") {
 		return false
 	}
 	return strings.Contains(s, "bearer") || strings.Contains(s, "sessão") || strings.Contains(s, "cookie")
+}
+
+// AllowsSessionCookie é true quando o catálogo aceita sessão HTTP (cookie jar após login).
+func (o Operation) AllowsSessionCookie() bool {
+	s := strings.ToLower(o.AuthSummary)
+	return strings.Contains(s, "sessão") || strings.Contains(s, "cookie")
+}
+
+// NeedsBearer mantém nome legado — preferir NeedsAuth.
+func (o Operation) NeedsBearer() bool {
+	return o.NeedsAuth()
 }

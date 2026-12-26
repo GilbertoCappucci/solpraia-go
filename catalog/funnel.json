@@ -1,0 +1,82 @@
+{
+  "version": 1,
+  "bootstrap_operation": "resolveAuthBootstrap",
+  "note": "Mapa cliente: next_action do orchestrator → operationIds do catalog.md. Regras de gate ficam no solpraia-rust.",
+  "next_action": {
+    "sign_in": {
+      "summary": "Não autenticado — iniciar login",
+      "auto_run": "loginWithPassword",
+      "operations": [
+        { "id": "loginWithPassword", "note": "sessão cookie (web / agente com jar)" },
+        { "id": "issueAuthToken", "note": "Bearer mobile" },
+        { "id": "getPasskeyLoginOptions", "note": "passkey — depois verifyPasskeyLogin" }
+      ]
+    },
+    "complete_two_factor": {
+      "summary": "Login parcial — concluir 2FA TOTP",
+      "auto_run": "completeTwoFactorChallenge",
+      "operations": [
+        { "id": "completeTwoFactorChallenge", "note": "body: code" }
+      ]
+    },
+    "complete_login_phone_otp": {
+      "summary": "Login parcial — OTP SMS",
+      "auto_run": "completeLoginPhoneOtpChallenge",
+      "operations": [
+        { "id": "completeLoginPhoneOtpChallenge", "note": "body: code" },
+        { "id": "resendLoginPhoneOtpChallenge", "note": "reenvio" }
+      ]
+    },
+    "verify_email": {
+      "summary": "Conta autenticada — confirmar e-mail",
+      "auto_run": "verifyEmail",
+      "operations": [
+        { "id": "verifyEmail", "note": "body: code" },
+        { "id": "resendEmailVerification", "note": "reenvio OTP" }
+      ]
+    },
+    "collect_phone": {
+      "summary": "Informar telefone no perfil",
+      "auto_run": "updateProfile",
+      "operations": [
+        { "id": "updateProfile", "note": "name, email, phone" }
+      ]
+    },
+    "verify_phone": {
+      "summary": "Confirmar telefone com OTP",
+      "auto_run": "verifyPhone",
+      "operations": [
+        { "id": "verifyPhone", "note": "body: code" },
+        { "id": "resendPhoneVerification", "note": "reenvio" }
+      ]
+    },
+    "plan_selection": {
+      "summary": "Escolher plano (onboarding)",
+      "auto_run": "stagePlanSelection",
+      "operations": [
+        { "id": "listPlanSelectionOptions", "note": "leitura antes de stage" },
+        { "id": "stagePlanSelection", "note": "mutação — body no usage.json" }
+      ]
+    },
+    "plan_payment_method": {
+      "summary": "Forma de pagamento do plano",
+      "auto_run": "selectPlanPaymentMethod",
+      "operations": [
+        { "id": "listPlanPaymentMethods" },
+        { "id": "selectPlanPaymentMethod", "note": "mutação" }
+      ]
+    },
+    "plan_payment": {
+      "summary": "Confirmar pagamento do plano",
+      "auto_run": "confirmPlanPayment",
+      "operations": [
+        { "id": "confirmPlanPayment", "note": "path plan_payment_id" }
+      ]
+    },
+    "app": {
+      "summary": "Funil liberado — destino /app",
+      "terminal": true,
+      "operations": []
+    }
+  }
+}

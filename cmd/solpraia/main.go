@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"flag"
 	"fmt"
+	"net/http"
+	"net/http/cookiejar"
 	"os"
 	"path/filepath"
 	"sort"
@@ -38,6 +40,8 @@ func main() {
 			cmdAPITestGroup(os.Args[3:])
 		case "test-all":
 			cmdAPITestAll(os.Args[3:])
+		case "funnel":
+			cmdAPIFunnel(os.Args[3:])
 		case "help", "-h", "--help":
 			apiUsage()
 		default:
@@ -60,8 +64,9 @@ func usage() {
 Uso:
   solpraia api list
   solpraia api test <operationId>
-  solpraia api test-group <groupId>   (em breve)
-  solpraia api test-all               (em breve)
+  solpraia api test-group <groupId> [mesmas flags de test]
+  solpraia api test-all [mesmas flags de test]
+  solpraia api funnel [-auto] [flags]   diagnóstico + simulação (orchestrator)
 
 `)
 }
@@ -90,6 +95,12 @@ Arquivos padrão:
   docs/api/catalog.md   (sincronizado do solpraia-rust)
   catalog/usage.json    (parâmetros de teste deste repo)
   catalog/groups.json   (grupos para test-group / test-all)
+  catalog/funnel.json   (next_action → operationIds; simulação -auto)
+
+Subcomando funnel:
+  api funnel              GET resolveAuthBootstrap + sugestão de commands (sem mutar)
+  api funnel -auto        loop bootstrap → auto_run; OTP dev via resend+debug_code
+  Flags: -email -password -bearer -var -verbose -max-steps -funnel
 
 `)
 }
@@ -265,36 +276,163 @@ func cmdAPITest(args []string) {
 }
 
 func cmdAPITestGroup(args []string) {
-	fs := flag.NewFlagSet("test-group", flag.ExitOnError)
-	_ = fs.Parse(args)
-	if fs.NArg() != 1 {
-		fmt.Fprintln(os.Stderr, "uso: solpraia api test-group <groupId>")
+	groupID, flagArgs, ok := parseGroupArgs(args)
+	if !ok {
+		fmt.Fprintln(os.Stderr, "informe um groupId (ex.: auth-funnel, orchestrators)")
 		os.Exit(2)
 	}
-	_, _, groupsPath := defaultPaths()
+	cfgBase, contract, usageCat, groupsPath, err := loadAPITestContext(flagArgs)
+	if err != nil {
+		exitErr(err)
+	}
 	groups, err := catalog.LoadGroups(groupsPath)
 	if err != nil {
 		exitErr(err)
 	}
-	for _, g := range groups.Groups {
-		if g.ID == fs.Arg(0) {
-			fmt.Printf("Grupo %q (%s): %d operações — implementação em sequência.\n", g.ID, g.Name, len(g.Operations))
-			os.Exit(0)
+	var group *catalog.GroupEntry
+	for i := range groups.Groups {
+		if groups.Groups[i].ID == groupID {
+			group = &groups.Groups[i]
+			break
 		}
 	}
-	exitErr(fmt.Errorf("grupo %q não encontrado em %s", fs.Arg(0), groupsPath))
+	if group == nil {
+		exitErr(fmt.Errorf("grupo %q não encontrado em %s — ids: meta, orchestrators, auth-funnel", groupID, groupsPath))
+	}
+	passed, err := executeGroup(*group, contract, usageCat, cfgBase)
+	if err != nil {
+		exitErr(err)
+	}
+	if !passed {
+		os.Exit(1)
+	}
 }
 
 func cmdAPITestAll(args []string) {
-	fs := flag.NewFlagSet("test-all", flag.ExitOnError)
-	_ = fs.Parse(args)
-	_, _, groupsPath := defaultPaths()
+	cfgBase, contract, usageCat, groupsPath, err := loadAPITestContext(args)
+	if err != nil {
+		exitErr(err)
+	}
 	groups, err := catalog.LoadGroups(groupsPath)
 	if err != nil {
 		exitErr(err)
 	}
-	fmt.Printf("test-all executaria %d grupos — implementação em sequência.\n", len(groups.Groups))
-	os.Exit(0)
+	allPassed := true
+	for _, g := range groups.Groups {
+		fmt.Printf("=== grupo %q (%s) ===\n", g.ID, g.Name)
+		passed, err := executeGroup(g, contract, usageCat, cfgBase)
+		if err != nil {
+			exitErr(err)
+		}
+		if !passed {
+			allPassed = false
+			break
+		}
+		fmt.Println()
+	}
+	if !allPassed {
+		os.Exit(1)
+	}
+}
+
+// parseGroupArgs igual a parseTestArgs: groupId antes ou depois das flags.
+func parseGroupArgs(args []string) (groupID string, flagArgs []string, ok bool) {
+	id, rest := parseTestArgs(args)
+	if id == "" {
+		return "", nil, false
+	}
+	return id, rest, true
+}
+
+func loadAPITestContext(flagArgs []string) (apitest.Config, map[string]catalog.Operation, *catalog.UsageCatalog, string, error) {
+	fs := flag.NewFlagSet("api-batch", flag.ExitOnError)
+	catalogPath := fs.String("catalog", "", "")
+	usagePath := fs.String("usage", "", "")
+	baseURL := fs.String("base-url", config.BaseURL(), "")
+	email := fs.String("email", "", "e-mail de login (${EMAIL})")
+	password := fs.String("password", "", "senha (${PASSWORD})")
+	bearer := fs.String("bearer", "", "token Bearer")
+	var extra cliVars
+	fs.Var(&extra, "var", "parâmetro ${nome}=valor (repetível)")
+	verbose := fs.Bool("verbose", false, "")
+	if err := fs.Parse(flagArgs); err != nil {
+		return apitest.Config{}, nil, nil, "", err
+	}
+
+	defCat, defUsage, groupsPath := defaultPaths()
+	if *catalogPath == "" {
+		*catalogPath = defCat
+	}
+	if *usagePath == "" {
+		*usagePath = defUsage
+	}
+
+	contract, err := catalog.LoadContract(*catalogPath)
+	if err != nil {
+		return apitest.Config{}, nil, nil, "", err
+	}
+	usageCat, err := catalog.LoadUsage(*usagePath)
+	if err != nil {
+		return apitest.Config{}, nil, nil, "", err
+	}
+
+	token := config.BearerToken()
+	if strings.TrimSpace(*bearer) != "" {
+		token = *bearer
+	}
+
+	jar, err := cookiejar.New(nil)
+	if err != nil {
+		return apitest.Config{}, nil, nil, "", err
+	}
+	timeout := 30 * time.Second
+	cfg := apitest.Config{
+		BaseURL:     strings.TrimRight(*baseURL, "/"),
+		BearerToken: token,
+		Substitutor: envsubst.Substitutor{Vars: buildSubstVars(*email, *password, extra)},
+		Timeout:     timeout,
+		Verbose:     *verbose,
+		HTTPClient: &http.Client{
+			Timeout: timeout,
+			Jar:     jar,
+		},
+	}
+	return cfg, contract, usageCat, groupsPath, nil
+}
+
+func executeGroup(
+	group catalog.GroupEntry,
+	contract map[string]catalog.Operation,
+	usageCat *catalog.UsageCatalog,
+	cfg apitest.Config,
+) (bool, error) {
+	ops := make([]catalog.Operation, 0, len(group.Operations))
+	usages := make([]catalog.UsageOperation, 0, len(group.Operations))
+	for _, id := range group.Operations {
+		op, ok := contract[id]
+		if !ok {
+			return false, fmt.Errorf("operationId %q do grupo %q não está no contrato", id, group.ID)
+		}
+		usage, has := usageCat.Get(id)
+		if !has {
+			usage = catalog.UsageOperation{}
+		}
+		ops = append(ops, op)
+		usages = append(usages, usage)
+	}
+
+	results, err := apitest.RunSequence(cfg, ops, usages)
+	if err != nil {
+		return false, err
+	}
+	allPassed := true
+	for _, r := range results {
+		apitest.PrintHuman(r)
+		if !r.Passed {
+			allPassed = false
+		}
+	}
+	return allPassed, nil
 }
 
 func exitErr(err error) {

@@ -41,11 +41,11 @@
     }
   },
   "behavior": {
-    "auth_think_delay_ms": { "min": 400, "max": 3500 },
-    "think_delay_ms": { "min": 200, "max": 2500 },
-    "funnel_step_think_ms": { "min": 300, "max": 4000 },
+    "auth_think_delay_ms": { "min": 5000, "max": 15000 },
+    "think_delay_ms": { "min": 2000, "max": 5000 },
+    "funnel_step_think_ms": { "min": 2000, "max": 4000 },
     "otp_retry_max": 3,
     "resend_cooldown_respect": true,
-    "resend_cooldown_seconds": { "email": 10, "phone": 10 }
+    "resend_cooldown_seconds": { "email": 3, "phone": 3 }
   }
 }

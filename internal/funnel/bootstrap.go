@@ -8,13 +8,14 @@ import (
 
 // Bootstrap espelha data.* de resolveAuthBootstrap (solpraia-rust).
 type Bootstrap struct {
-	AuthState            string `json:"auth_state"`
-	NextAction           string `json:"next_action"`
-	Redirect             string `json:"redirect"`
-	RegistrationEnabled  bool   `json:"registration_enabled"`
-	TwoFactor            bool   `json:"two_factor"`
-	PhoneOTPRequired     bool   `json:"phone_otp_required"`
-	User                 *struct {
+	AuthState           string `json:"auth_state"`
+	NextAction          string `json:"next_action"`
+	Redirect            string `json:"redirect"`
+	RegistrationEnabled bool   `json:"registration_enabled"`
+	TwoFactor           bool   `json:"two_factor"`
+	PhoneOTPRequired    bool   `json:"phone_otp_required"`
+	Billing             *Billing `json:"billing"`
+	User                *struct {
 		ID              int64   `json:"id"`
 		Name            string  `json:"name"`
 		Email           string  `json:"email"`

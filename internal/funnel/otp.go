@@ -122,14 +122,14 @@ func EnsureOTPCode(
 		}
 		throttled := outcome.Throttled || (res != nil && !res.Passed)
 		if throttled && try < attempts {
-			waitResendCooldown(resendID, timing, verbose)
+			waitResendCooldown(resendID, timing)
 			continue
 		}
 		if res != nil && !res.Passed && !outcome.Throttled {
 			return false, fmt.Errorf("%s HTTP %d (sem debug_code?)", resendID, res.GotStatus)
 		}
 		if try < attempts && (outcome.Throttled || outcome.DebugCode == "") {
-			waitResendCooldown(resendID, timing, verbose)
+			waitResendCooldown(resendID, timing)
 			continue
 		}
 		break

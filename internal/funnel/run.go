@@ -107,6 +107,9 @@ func RunAuto(
 			return fmt.Errorf("next_action %q sem entrada em catalog/funnel.json", snap.Bootstrap.NextAction)
 		}
 		autoID := strings.TrimSpace(snap.Step.AutoRun)
+		if w := WriteOperationID(snap); w != "" {
+			autoID = w
+		}
 		if autoID == "" {
 			return blocked(snap, "sem auto_run neste passo")
 		}
@@ -119,7 +122,11 @@ func RunAuto(
 			usage = catalog.UsageOperation{}
 		}
 		if timing != nil {
-			timing.sleepStepThink(verbose)
+			label := fmt.Sprintf("passo %d antes de %s (next_action=%s)", stepNum, autoID, snap.Bootstrap.NextAction)
+			timing.sleepStepThink(label)
+		}
+		if err := runBootstrapBillingRead(cfg, contract, usageCat, snap, verbose); err != nil {
+			return err
 		}
 		otpAttempts := 1
 		if timing != nil {
@@ -210,6 +217,19 @@ func PrintState(stepNum int, snap *Snapshot, verbose bool) {
 		}
 		if b.User != nil {
 			fmt.Printf("  user: %s <%s>\n", b.User.Name, b.User.Email)
+		}
+	}
+	if b.Billing != nil {
+		fmt.Printf("  billing.step: %s\n", b.Billing.Step)
+		if b.Billing.Read != nil {
+			fmt.Printf("  billing.read: %s %s\n", b.Billing.Read.Method, b.Billing.Read.OperationID)
+		}
+		if b.Billing.Write != nil {
+			fmt.Printf("  billing.write: %s %s\n", b.Billing.Write.Method, b.Billing.Write.OperationID)
+		}
+		if b.Billing.Checkout != nil && b.Billing.Checkout.PlanPaymentID > 0 {
+			fmt.Printf("  billing.checkout: plan_payment_id=%d simulate=%v\n",
+				b.Billing.Checkout.PlanPaymentID, b.Billing.Checkout.PaymentSimulate)
 		}
 	}
 	if snap.HasStep && snap.Step.Summary != "" {

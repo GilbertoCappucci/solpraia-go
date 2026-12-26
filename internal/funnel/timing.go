@@ -12,7 +12,7 @@ type Timing struct {
 	ResendCooldownPhoneSec  int
 }
 
-func (t *Timing) sleepStepThink(_ bool) {
+func (t *Timing) sleepStepThink(label string) {
 	if t == nil || t.StepThinkMS == nil {
 		return
 	}
@@ -20,7 +20,7 @@ func (t *Timing) sleepStepThink(_ bool) {
 	if ms <= 0 {
 		return
 	}
-	time.Sleep(time.Duration(ms) * time.Millisecond)
+	Pause(label, time.Duration(ms)*time.Millisecond)
 }
 
 func (t *Timing) otpAttempts() int {

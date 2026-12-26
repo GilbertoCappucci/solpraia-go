@@ -44,4 +44,6 @@ OTP:
 | `resend_cooldown_respect` | Se o Rust responder `*-throttled` sem `debug_code`, espera `resend_cooldown_seconds` e tenta de novo. |
 | `resend_cooldown_seconds.email` / `.phone` | Alinhar com `email_otp_resend_seconds` / `phone_otp_resend_seconds` no solpraia-rust (default 10). |
 
+Cada pausa imprime na tela: `[simulate] esperando 1.2s — …` (sempre, sem precisar de `-verbose`).
+
 `api funnel -auto` **não** usa essas pausas (`timing` nil); só `simulate run`.

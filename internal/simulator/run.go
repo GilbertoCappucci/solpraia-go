@@ -89,10 +89,14 @@ func RunAgent(
 		return fmt.Errorf("role guest ainda sem cenário público — use admin/staff/customer")
 	}
 	if d := agent.Personality.StartDelayMS; d > 0 {
-		time.Sleep(time.Duration(d) * time.Millisecond)
+		funnel.Pause("entrada na fila (start_delay)", time.Duration(d)*time.Millisecond)
 	}
 	if d := agent.Behavior.AuthThinkMS; d > 0 {
-		time.Sleep(time.Duration(d) * time.Millisecond)
+		authLabel := "antes do cadastro"
+		if agent.AuthPath == AuthPathLoginExisting {
+			authLabel = "antes do login"
+		}
+		funnel.Pause(authLabel+" (auth_think)", time.Duration(d)*time.Millisecond)
 	}
 	cfg, err := newAgentHTTPConfig(baseURL, agent, verbose)
 	if err != nil {
@@ -118,7 +122,7 @@ func RunAgent(
 	}
 
 	if d := agent.Behavior.ThinkDelayMS; d > 0 {
-		time.Sleep(time.Duration(d) * time.Millisecond)
+		funnel.Pause("antes do funil (pós-auth)", time.Duration(d)*time.Millisecond)
 	}
 
 	return funnel.RunAuto(&cfg, contract, usageCat, funnelCat, maxSteps, verbose, agent.Scenario.StopAfter, FunnelTiming(agent))

@@ -58,6 +58,26 @@
     "resendLoginPhoneOtpChallenge": {
       "expect_status": 200
     },
+    "listPlanSelectionOptions": {
+      "expect_status": 200,
+      "note": "GET antes de stagePlanSelection; simulador preenche ${plan_id} do primeiro plano."
+    },
+    "stagePlanSelection": {
+      "expect_status": 200,
+      "body": {
+        "plan_id": "${plan_id}"
+      },
+      "note": "plan_id vindo de listPlanSelectionOptions ou -var plan_id=…"
+    },
+    "listPlanPaymentMethods": {
+      "expect_status": 200
+    },
+    "selectPlanPaymentMethod": {
+      "expect_status": 200,
+      "body": {
+        "provider_payment_id": "${provider_payment_id}"
+      }
+    },
     "registerAccount": {
       "expect_status": 201,
       "body": {
@@ -84,7 +104,15 @@
       "path": {
         "plan_payment_id": "${plan_payment_id}"
       },
-      "note": "Requer -bearer e -var plan_payment_id=…"
+      "body": {},
+      "note": "POST sem campos — plan_payment_id de data.billing.checkout ou -var"
+    },
+    "devGetPlanPayment": {
+      "expect_status": 200,
+      "path": {
+        "plan_payment_id": "${plan_payment_id}"
+      },
+      "note": "Opcional no bootstrap quando solpraia-rust compila dev-plan-payment-get"
     },
     "deletePasskey": {
       "expect_status": 204,

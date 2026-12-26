@@ -81,7 +81,7 @@ func absorbResendCode(cfg *apitest.Config, outcome ResendOutcome, verbose bool) 
 	return true
 }
 
-func waitResendCooldown(resendID string, timing *Timing, verbose bool) {
+func waitResendCooldown(resendID string, timing *Timing) {
 	if timing == nil || !timing.ResendCooldownRespect {
 		return
 	}
@@ -89,8 +89,5 @@ func waitResendCooldown(resendID string, timing *Timing, verbose bool) {
 	if sec <= 0 {
 		return
 	}
-	if verbose {
-		fmt.Fprintf(os.Stderr, "[simulate] OTP: cooldown %ds (%s throttled)\n", sec, resendID)
-	}
-	time.Sleep(time.Duration(sec) * time.Second)
+	Pause(fmt.Sprintf("cooldown OTP (%s throttled)", resendID), time.Duration(sec)*time.Second)
 }

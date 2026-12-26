@@ -1,7 +1,7 @@
 {
   "version": 1,
   "bootstrap_operation": "resolveAuthBootstrap",
-  "note": "Mapa cliente: next_action do orchestrator → operationIds do catalog.md. Regras de gate ficam no solpraia-rust.",
+  "note": "Fallback por next_action. Quando resolveAuthBootstrap traz data.billing.read|write, o simulador usa esses operationIds (catalog.md). Regras de gate no solpraia-rust.",
   "next_action": {
     "sign_in": {
       "summary": "Não autenticado — iniciar login",

@@ -52,3 +52,8 @@ func BaseURL() string {
 func BearerToken() string {
 	return strings.TrimSpace(os.Getenv("SOLPRAIA_BEARER_TOKEN"))
 }
+
+// SimPassword senha compartilhada dos agentes indexed (paridade adminN / seed Rust).
+func SimPassword() string {
+	return strings.TrimSpace(os.Getenv("SOLPRAIA_SIM_PASSWORD"))
+}

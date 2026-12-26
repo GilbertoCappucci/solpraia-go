@@ -26,6 +26,8 @@ func main() {
 	_ = config.LoadDotEnv(".env")
 
 	switch os.Args[1] {
+	case "simulate":
+		cmdSimulate(os.Args[2:])
 	case "api":
 		if len(os.Args) < 3 {
 			apiUsage()
@@ -59,9 +61,10 @@ func main() {
 }
 
 func usage() {
-	fmt.Fprintf(os.Stderr, `solpraia-go — testes de API e (futuro) agentes contra solpraia-rust
+	fmt.Fprintf(os.Stderr, `solpraia-go — testes de API e simulador de humanos contra solpraia-rust
 
 Uso:
+  solpraia simulate run -n 30
   solpraia api list
   solpraia api test <operationId>
   solpraia api test-group <groupId> [mesmas flags de test]

@@ -3,7 +3,8 @@
 Cliente em **Go** com dois objetivos:
 
 1. **Testar APIs** do [solpraia-rust](../solpraia-rust/) (`/api/v1`) — `api test`, `api test-group`.
-2. **Simular uso** do funil (orchestrator + commands) — `api funnel` / `api funnel -auto`.
+2. **Simular humanos** — gera + executa no mesmo comando — `simulate run` (ver [catalog/simulator/README.md](catalog/simulator/README.md)).
+3. **Simular uso** do funil (orchestrator + commands) — `api funnel` / `api funnel -auto`.
 
 ## Catálogo de contrato (solpraia-rust)
 
@@ -27,6 +28,16 @@ Placeholders `${EMAIL}`, `${PASSWORD}`, `${token}`, etc. são preenchidos **no c
 Grupos para `test-group` / `test-all`: **`catalog/groups.json`**.
 
 Mapa cliente `next_action` → `operationId` (sem regra de negócio): **`catalog/funnel.json`**.
+
+## Simulador (um comando: seed + execução)
+
+```bash
+go run ./cmd/solpraia simulate run -n 30 -verbose
+# só spawn (sem HTTP):
+go run ./cmd/solpraia simulate run -n 5 -dry-run
+```
+
+Cada execução **gera na hora** admin1…adminN (modo indexed) + personalidade; depois register → funnel. `-seed` opcional só para repetir jitter. Ver `catalog/simulator/`.
 
 ## Configuração
 

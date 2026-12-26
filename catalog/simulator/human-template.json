@@ -1,0 +1,48 @@
+{
+  "version": 2,
+  "description": "Spawn em runtime no simulate run — nada pré-gerado em disco.",
+  "meta": {
+    "id_prefix": "sim",
+    "email_domain": "solpraia.com.br"
+  },
+  "identity": {
+    "mode": "indexed",
+    "indexed": {
+      "email_domain": "solpraia.com.br",
+      "default_role": "admin",
+      "email_prefix": "admin",
+      "name_prefix": "Admin"
+    },
+    "random": {
+      "email_domain": "sim.solpraia.test"
+    }
+  },
+  "personality": {
+    "default_role": "admin",
+    "pace_min": 0.85,
+    "pace_max": 1.15,
+    "start_delay_ms": { "max": 3000 }
+  },
+  "random": {
+    "password_length": 12
+  },
+  "auth_path_weights": {
+    "register_new": 0.85,
+    "login_existing": 0.15
+  },
+  "client": {
+    "auth_mode_weights": {
+      "session_cookie": 0.7,
+      "bearer_token": 0.3
+    },
+    "remember_login_weights": {
+      "true": 0.4,
+      "false": 0.6
+    }
+  },
+  "behavior": {
+    "think_delay_ms": { "min": 200, "max": 2500 },
+    "otp_retry_max": 3,
+    "resend_cooldown_respect": true
+  }
+}

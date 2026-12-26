@@ -63,6 +63,7 @@ func RunAuto(
 	funnelCat *Catalog,
 	maxSteps int,
 	verbose bool,
+	stopAfter string,
 ) error {
 	if cfg == nil {
 		return fmt.Errorf("config ausente")
@@ -88,6 +89,12 @@ func RunAuto(
 			return blocked(snap, "auto_run anterior foi leitura (GET) e next_action não mudou — configure mutação em usage.json")
 		}
 		PrintState(stepNum, snap, verbose)
+
+		if shouldStopForScenario(snap.Bootstrap.NextAction, stopAfter) {
+			fmt.Printf("\n[simulate] cenário stop_after=%q (next_action=%s redirect=%s)\n",
+				stopAfter, snap.Bootstrap.NextAction, snap.Bootstrap.Redirect)
+			return nil
+		}
 
 		if snap.Step.Terminal || snap.Bootstrap.NextAction == "app" {
 			fmt.Printf("\n[simulate] destino %q (%s)\n", snap.Bootstrap.Redirect, snap.Bootstrap.NextAction)
@@ -127,6 +134,14 @@ func RunAuto(
 		AbsorbDebugCode(cfg, runRes.ResponseBody, verbose)
 	}
 	return fmt.Errorf("simulate: atingiu -max-steps=%d sem chegar em app", maxSteps)
+}
+
+func shouldStopForScenario(nextAction, stopAfter string) bool {
+	stopAfter = strings.TrimSpace(stopAfter)
+	if stopAfter == "" || stopAfter == "app" {
+		return false
+	}
+	return nextAction == stopAfter
 }
 
 func canAutoRun(op catalog.Operation, usage catalog.UsageOperation, sub *envsubst.Substitutor) error {

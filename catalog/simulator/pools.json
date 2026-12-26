@@ -1,0 +1,63 @@
+{
+  "version": 1,
+  "owner_display_names": [
+    "Ana Costa",
+    "Bruno Lima",
+    "Carla Mendes",
+    "Diego Souza",
+    "Elena Rocha",
+    "Fábio Nascimento",
+    "Gabriela Alves",
+    "Henrique Dias",
+    "Isabela Freitas",
+    "João Pedro Santos",
+    "Karina Oliveira",
+    "Lucas Ferreira",
+    "Mariana Duarte",
+    "Nicolas Barros",
+    "Olivia Campos",
+    "Paulo Henrique",
+    "Rafaela Martins",
+    "Samuel Gomes",
+    "Tatiana Ribeiro",
+    "Vinícius Azevedo"
+  ],
+  "given_names": [
+    "Ana", "Bruno", "Carla", "Diego", "Elena", "Fábio", "Gabriela", "Henrique",
+    "Isabela", "João", "Karina", "Lucas", "Mariana", "Nicolas", "Olivia",
+    "Paulo", "Rafaela", "Samuel", "Tatiana", "Vinícius"
+  ],
+  "family_names": [
+    "Costa", "Lima", "Mendes", "Souza", "Rocha", "Nascimento", "Alves", "Dias",
+    "Freitas", "Santos", "Oliveira", "Ferreira", "Duarte", "Barros", "Campos",
+    "Martins", "Gomes", "Ribeiro", "Azevedo", "Cardoso"
+  ],
+  "nicknames": [
+    "praia", "barraca", "sol", "areia", "quiosque", "guarda", "onda", "coco"
+  ],
+  "brazil_mobile_ddd": ["11", "12", "13", "19", "21", "22", "27", "31", "41", "48", "51", "61", "71", "81", "85"],
+  "ui_locales": ["pt_BR", "en"],
+  "device_names": [
+    "iPhone 15 Praia",
+    "Pixel 8 Barraca",
+    "Galaxy Tab Operador",
+    "iPad Catálogo",
+    "Motorola Edge PDV",
+    "Xiaomi Redmi Cliente"
+  ],
+  "plan_intents": ["starter", "pro", "unset"],
+  "payment_method_intents": ["pix", "card", "unset"],
+  "scenario_goals": [
+    "reach_app",
+    "register_only",
+    "complete_verification",
+    "complete_billing_onboarding"
+  ],
+  "scenario_stop_after": [
+    "app",
+    "verify_email",
+    "verify_phone",
+    "plan_selection",
+    "plan_payment"
+  ]
+}
